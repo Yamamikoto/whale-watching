@@ -82,6 +82,20 @@ const STATUS_DETAIL_HIGHLIGHTS: Record<string, string> = {
   RULE_BLOCK: "決定論ルールで不合格がありました。",
 };
 
+/** 承認・差戻し・却下の対象外の状態を、利用者向けの言葉で説明する。 */
+const NOT_REVIEWABLE_REASON: Record<string, string> = {
+  DRAFT: "まだ提出されていないため、承認・差戻し・却下の対象ではありません。",
+  PROCESSING: "判定処理中です。完了後に確認してください。",
+  AUTO_APPROVED: "自動承認済みのため、承認・差戻し・却下の操作はできません。",
+  APPROVED: "すでに承認済みです。",
+  REJECTED: "すでに却下済みです。",
+  CANCELLED: "取り消し済みです。",
+  RETURNED_BY_AI:
+    "AI が差し戻した伝票です。申請者が内容を修正して再提出すると、新しい伝票として処理されます。",
+  RETURNED_BY_HUMAN: "人手で差し戻し済みです。申請者の再提出を待っています。",
+  SUPERSEDED: "再提出により置き換えられた伝票です。",
+};
+
 const ACTION_LABEL: Record<ReviewAction, string> = {
   APPROVE: "承認",
   RETURN: "人手で差戻し",
@@ -254,11 +268,16 @@ function ReviewContent() {
     if (!detail) return "伝票を選択してください。";
     if (!canAct) {
       return role === "ADMIN"
-        ? "承認・差戻し・却下は経理（ACCOUNTING）のみが実行できます（§6.10）。"
+        ? "承認・差戻し・却下は経理（ACCOUNTING）のみが実行できます。"
         : "この操作は許可されていません。";
     }
     if (isSelf) return "自分の申請は承認できません（職務分掌）。";
-    if (!reviewable) return "この状態では承認・差戻し・却下の操作はできません（§3.3）。";
+    if (!reviewable) {
+      return (
+        NOT_REVIEWABLE_REASON[detail.status] ??
+        "この状態では承認・差戻し・却下の操作はできません。"
+      );
+    }
     return null;
   })();
 

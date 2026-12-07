@@ -443,7 +443,7 @@ function AuditContent() {
             <>
               <p className="mb-3 text-caption text-ink-secondary">
                 対象 {formatCount(kpi.population_claims)} 件 / モック判定として除外{" "}
-                {formatCount(kpi.excluded_mock_claims)} 件（§8.3「デモと実結果を混ぜない」）
+                {formatCount(kpi.excluded_mock_claims)} 件（デモと実結果は混ぜません）
                 <span className="ml-1">
                   生成 {formatDateTime(kpi.generated_at)}
                 </span>
@@ -489,7 +489,7 @@ function AuditContent() {
       <div className="mt-8 grid gap-8 xl:grid-cols-2">
         <AuditVerifyPanel
           allowed={canVerify}
-          disallowedReason="改ざん検証を実行できるのは経理・管理者・監査役です（§6.10）。"
+          disallowedReason="改ざん検証を実行できるのは経理・管理者・監査役です。"
           onVerify={runVerify}
         />
         <ThresholdEditor
@@ -729,7 +729,7 @@ function LlmCallsPanel({
       </h2>
       <p className="mt-1 text-caption text-ink-secondary">
         監査ログのうち `llm_mode` を持つ行だけを並べます。実体の本文・トークン・失敗理由は
-        API が返していないため、この画面には出しません（§4.12 の列は別系統）。
+        API が返していないため、この画面には出しません。
       </p>
       {loading ? <StateLoading rows={4} message="読み込んでいます" /> : null}
       {!loading && rows.length === 0 ? (
