@@ -1,0 +1,123 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# 環境変数・秘密値（NFR-S3。値は文書・ログ・Git に載せない）
+.env
+.env.*
+!.env.example
+
+# データ（DB・原本画像・バックアップ。NFR-A1 はバックアップ運用で満たす。§2.4）
+data/
+
+# フロントエンド（M5 以降）
+node_modules/
+.next/
+out/
+frontend/.env*.local
+e2e/test-results/
+e2e/playwright-report/
+
+# ログ（開発時の実行ログ。内容に PII を載せないこと）
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+# エージェントのチーム状態（ローカルのみ）
+.agent-teams/
+# 一時検証スクラッチ
+_verify_*/
+
+# エディタ / IDE（ローカル設定）
+.vscode/
+.idea/
+*.iml
+.fleet/
+*.swp
+*~
+
+# OS（追加）
+desktop.ini
+*.lnk
+
+# Python（生成物・ツール）
+.tox/
+.nox/
+.eggs/
+build/
+dist/
+coverage/
+.nyc_output/
+
+# Node / Next.js（生成物・キャッシュ）
+.turbo/
+*.tsbuildinfo
+.eslintcache
+.vercel/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# テスト / E2E（レポート・キャッシュ）
+blob-report/
+playwright/.cache/
+
+# SQLite の実行時ファイル（DB 本体は data/ で除外）
+*.db-journal
+*.db-wal
+*.db-shm
+
+# AI コーディングツールのローカル設定
+.claude/
+.cursor/
+.windsurf/
+.aider*
+
+# ローカル専用・一時ファイル
+tmp/
+temp/
+.cache/
+*.tmp
+*.bak
+*.orig
+*.pid
+*.code-workspace
+
+# 内部文書・エージェント設定（ローカルのみ。公開リポジトリには含めない）
+.agents/
+AGENTS.md
+HUMANS.md
+implementation_plan.md
+work_log.md
+expense_*.html
+
+# テスト・E2E（ローカルのみ）
+backend/tests/
+e2e/
+
+# デモ画像（ローカルのみ）
+demo/
+
+# 開発専用（実行には不要）
+backend/requirements-dev.txt
+backend/pyproject.toml
+frontend/.eslintrc.json
+frontend/scripts/
+
+# テスト生成物（ユーザー名を含む一時 DB を追跡しない）
+pytest-of-*/
+expense-ai-tests-*/
+backend/pytest-of-*/
+backend/expense-ai-tests-*/
+*.db

@@ -1,0 +1,208 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * グローバルスタイル（設計書 §7.0 / §7.6）。
+ * 色・余白・フォントサイズは書かず、トークンのクラス（`bg-surface` 等）だけを当てる。
+ */
+
+@layer base {
+  :root {
+    /* §7.0「本文一次 / 二次 / muted の 3 ロール」をトークンから読む */
+    --color-ink: theme(colors.ink);
+    --color-surface: theme(colors.surface);
+    --color-page: theme(colors.page);
+    --color-hairline: theme(colors.hairline);
+    --color-accent: theme(colors.accent);
+    --color-accent-hover: theme(colors.accent-hover);
+    --color-accent-tint: theme(colors.accent-tint);
+    --color-on-accent: theme(colors.on-accent);
+    --color-danger: theme(colors.danger);
+    --color-ink-muted: theme(colors.ink-muted);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-page text-ink text-body font-sans;
+  }
+
+  /* §7.6「キーボードフォーカスは 2px リング（色に依存しない）」*/
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: inherit;
+  }
+
+  /* 色のみに依存させないため、リンクは下線を持つ（§7.0） */
+  a {
+    @apply text-accent;
+    text-underline-offset: 2px;
+  }
+
+  a:hover {
+    @apply text-accent-hover;
+  }
+
+  /* 数字は常に揃える（§7.0） */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /*
+   * §7.0「`transition-all` 禁止」。名指しで指定していない要素が安全に振れるよう、
+   * `transition-property: none` を既定にする（`transition-colors` は個別に当てる）。
+   */
+  [data-static] {
+    transition-property: none;
+  }
+}
+
+@layer components {
+  /* ページ端 24 / 幅は 1440 で止める（§7.0・tokens.md App layout） */
+  .page-container {
+    @apply mx-auto w-full max-w-content px-6;
+  }
+
+  /* カード（surface / hairline / radius 12 / padding 20。§7.0） */
+  .panel {
+    @apply rounded-card border border-hairline bg-surface p-5;
+  }
+
+  .panel-raised {
+    @apply rounded-panel border border-hairline bg-surface p-6;
+  }
+
+  /* セクションラベル（上 24 / 下 8。§7.0 の見出し規則。句点なし） */
+  .section-label {
+    @apply mt-6 mb-2 text-caption font-medium text-ink-secondary;
+  }
+
+  .page-title {
+    @apply text-page-title font-medium;
+  }
+
+  /* モノスペースの技術情報（SHA・JSON・ID。§7.0「mono 1 種」） */
+  .mono {
+    @apply font-mono text-meta text-ink-secondary;
+  }
+
+  /* 数値（stat card の大きな数字。§7.0「数字は単色・tabular-nums」） */
+  .stat-figure {
+    @apply text-figure font-medium tabular-nums;
+  }
+
+  .field-label {
+    @apply mb-1 block text-caption font-medium text-ink-secondary;
+  }
+
+  /* §7.0 のコントロール（高さ 44・radius 8・face は raised） */
+  .field-input {
+    @apply h-row-default w-full rounded-control border border-hairline bg-surface px-3 text-body text-ink;
+  }
+
+  .field-input:hover {
+    @apply border-hairline-strong;
+  }
+
+  /* 主動作は 1 つだけ（§7.9・§7.3） */
+  .btn-primary {
+    @apply inline-flex h-row-default items-center justify-center gap-1 rounded-control bg-accent px-4 text-body font-medium text-on-accent;
+    transition-property: background-color, color, border-color;
+    transition-duration: 160ms;
+    transition-timing-function: theme(transitionTimingFunction.quiet);
+  }
+
+  .btn-primary:hover {
+    @apply bg-accent-hover;
+  }
+
+  .btn-primary:active {
+    @apply bg-accent-pressed;
+  }
+
+  .btn-secondary {
+    @apply inline-flex h-row-default items-center justify-center gap-1 rounded-control border border-hairline bg-surface-raised px-4 text-body font-medium text-ink;
+    transition-property: background-color, border-color, color;
+    transition-duration: 160ms;
+    transition-timing-function: theme(transitionTimingFunction.quiet);
+  }
+
+  .btn-secondary:hover {
+    @apply border-hairline-strong;
+  }
+
+  .btn-quiet {
+    @apply inline-flex h-row-compact items-center justify-center gap-1 rounded-control px-3 text-caption font-medium text-ink-secondary;
+    transition-property: background-color, color;
+    transition-duration: 160ms;
+  }
+
+  .btn-quiet:hover {
+    @apply bg-surface-raised text-ink;
+  }
+
+  .btn-link {
+    @apply inline-flex items-center gap-1 text-caption font-medium text-accent;
+  }
+
+  table {
+    @apply w-full border-collapse text-body;
+  }
+
+  th {
+    @apply border-b border-hairline px-3 py-2 text-left text-caption font-medium text-ink-muted;
+  }
+
+  td {
+    @apply border-b border-hairline px-3 py-2 align-top text-ink-secondary;
+  }
+
+  /* §7.4「JSON はモノスペースで出す」 */
+  pre {
+    @apply overflow-x-auto rounded-control bg-surface-raised p-3 font-mono text-meta text-ink-secondary;
+  }
+}
+
+@layer utilities {
+  /*
+   * §7.6「ローディングはスケルトン（アニメは opacity のみ 150ms）」。
+   * ループさせないため、一度だけ再生する（§7.0「`animate-pulse` のループ禁止」）。
+   */
+  .s-fade-in {
+    animation-name: s-fade-in;
+    animation-duration: 150ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    animation-fill-mode: forwards;
+    animation-iteration-count: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .s-fade-in {
+      animation: none;
+    }
+  }
+
+  @keyframes s-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+
+@media print {
+  /* §7.6「印刷用スタイル（色を薄くしない）」: chrome とデモ banner を落とす */
+  [data-print-hide] {
+    display: none !important;
+  }
+
+  body {
+    @apply bg-surface;
+  }
+}

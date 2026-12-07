@@ -1,0 +1,53 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+
+/**
+ * 403（操作できない）ページ（設計書 §7.6「403: 誰の・どの操作をどこで試したかと戻り導線、`trace_id` を表示」。
+ * `/forbidden` はその画面で完結させる（§7.9）。
+ */
+
+export const metadata: Metadata = {
+  title: "操作できません | 経費精算AIエージェント",
+};
+
+export default function ForbiddenPage({
+  searchParams,
+}: {
+  searchParams: { trace_id?: string; subject?: string; action?: string; from?: string };
+}) {
+  const traceId = searchParams?.trace_id ?? null;
+  const subject = searchParams?.subject ?? "この操作";
+  const action = searchParams?.action ?? "試した操作";
+  const from = searchParams?.from ?? "/";
+  return (
+    <main className="min-h-dvh bg-page">
+      <div className="page-container py-10">
+        <section className="panel max-w-prose" role="alert">
+          <p className="text-caption text-ink-muted">403</p>
+          <h1 className="mt-1 text-subhead font-medium text-ink">
+            操作できません
+          </h1>
+          {/* §7.6 の规定どおり「誰の・どの操作をどこで試したか」を先に書く */}
+          <p className="mt-2 text-body text-ink-secondary">
+            {subject}について、{action}を試みましたが、現在のロールでは実行できません。
+            同じ部署の自分以外、自分の伝票の承認（職務分掌）、読み取り専用のロールなど、
+            実行できない理由が重なっている可能性があります。
+          </p>
+          {traceId ? (
+            <p className="mt-3 text-meta text-ink-muted">
+              trace_id <span className="mono">{traceId}</span>
+            </p>
+          ) : null}
+          <div className="mt-4 flex flex-wrap gap-1">
+            <Link href={from} className="btn-primary">
+              元の一覧に戻る
+            </Link>
+            <Link href="/audit" className="btn-secondary">
+              監査ログ・KPI
+            </Link>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}

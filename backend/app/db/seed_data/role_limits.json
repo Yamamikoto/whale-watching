@@ -1,0 +1,114 @@
+[
+  {
+    "role_code": "APPLICANT",
+    "limit_kind": "HOTEL_PER_NIGHT",
+    "limit_amount": 10000,
+    "requires_pre_approval": false,
+    "description": "出張宿泊の 1 泊あたり上限（朝食代を除いた金額で判定する。設計書 §5.3(1)）。有効な事前申請がある場合は特例として WARN にする"
+  },
+  {
+    "role_code": "ACCOUNTING",
+    "limit_kind": "HOTEL_PER_NIGHT",
+    "limit_amount": 12000,
+    "requires_pre_approval": false,
+    "description": "出張宿泊の 1 泊あたり上限（自社内申請の上位職相当）。設計書 §5.3(1)"
+  },
+  {
+    "role_code": "ADMIN",
+    "limit_kind": "HOTEL_PER_NIGHT",
+    "limit_amount": 15000,
+    "requires_pre_approval": false,
+    "description": "出張宿泊の 1 泊あたり上限（特例を付与されやすい役職）。設計書 §5.3(1)"
+  },
+  {
+    "role_code": "AUDITOR",
+    "limit_kind": "HOTEL_PER_NIGHT",
+    "limit_amount": 12000,
+    "requires_pre_approval": false,
+    "description": "出張宿泊の 1 泊あたり上限（監査目的の出張相当）。設計書 §5.3(1)"
+  },
+  {
+    "role_code": "APPLICANT",
+    "limit_kind": "MEAL_EXTERNAL_PER_PERSON",
+    "limit_amount": 10000,
+    "requires_pre_approval": false,
+    "description": "社外取引先を含む飲食の 1 人あたり上限。超りは WARN のうえ経理レビューへ回す。設計書 §5.2 R-5"
+  },
+  {
+    "role_code": "ACCOUNTING",
+    "limit_kind": "MEAL_EXTERNAL_PER_PERSON",
+    "limit_amount": 10000,
+    "requires_pre_approval": false,
+    "description": "社外取引先を含む飲食の 1 人あたり上限。設計書 §5.2 R-5"
+  },
+  {
+    "role_code": "ADMIN",
+    "limit_kind": "MEAL_EXTERNAL_PER_PERSON",
+    "limit_amount": 10000,
+    "requires_pre_approval": false,
+    "description": "社外取引先を含む飲食の 1 人あたり上限。設計書 §5.2 R-5"
+  },
+  {
+    "role_code": "AUDITOR",
+    "limit_kind": "MEAL_EXTERNAL_PER_PERSON",
+    "limit_amount": 10000,
+    "requires_pre_approval": false,
+    "description": "社外取引先を含む飲食の 1 人あたり上限。設計書 §5.2 R-5"
+  },
+  {
+    "role_code": "APPLICANT",
+    "limit_kind": "MEAL_INTERNAL_PER_PERSON",
+    "limit_amount": 3000,
+    "requires_pre_approval": false,
+    "description": "社内メンバーのみの飲食（会議費）の 1 人あたり上限。設計書 §5.2 R-5 / §7.2"
+  },
+  {
+    "role_code": "ACCOUNTING",
+    "limit_kind": "MEAL_INTERNAL_PER_PERSON",
+    "limit_amount": 3000,
+    "requires_pre_approval": false,
+    "description": "社内メンバーのみの飲食（会議費）の 1 人あたり上限。設計書 §5.2 R-5 / §7.2"
+  },
+  {
+    "role_code": "ADMIN",
+    "limit_kind": "MEAL_INTERNAL_PER_PERSON",
+    "limit_amount": 3000,
+    "requires_pre_approval": false,
+    "description": "社内メンバーのみの飲食（会議費）の 1 人あたり上限。設計書 §5.2 R-5 / §7.2"
+  },
+  {
+    "role_code": "AUDITOR",
+    "limit_kind": "MEAL_INTERNAL_PER_PERSON",
+    "limit_amount": 3000,
+    "requires_pre_approval": false,
+    "description": "社内メンバーのみの飲食（会議費）の 1 人あたり上限。設計書 §5.2 R-5 / §7.2"
+  },
+  {
+    "role_code": "APPLICANT",
+    "limit_kind": "ENTERTAIN_PRE_APPROVAL",
+    "limit_amount": null,
+    "requires_pre_approval": true,
+    "description": "接待交際費を申請するロールは、事前に申請済みのものだけを受理する（無ければ BLOCK）。設計書 §5.2 R-5 / §4.5"
+  },
+  {
+    "role_code": "ACCOUNTING",
+    "limit_kind": "ENTERTAIN_PRE_APPROVAL",
+    "limit_amount": null,
+    "requires_pre_approval": false,
+    "description": "経理担当は自席の精算に限り事前申請を要さない。設計書 §5.2 R-5"
+  },
+  {
+    "role_code": "ADMIN",
+    "limit_kind": "ENTERTAIN_PRE_APPROVAL",
+    "limit_amount": null,
+    "requires_pre_approval": false,
+    "description": "上長は自席の精算に限り事前申請を要さない。設計書 §5.2 R-5"
+  },
+  {
+    "role_code": "AUDITOR",
+    "limit_kind": "ENTERTAIN_PRE_APPROVAL",
+    "limit_amount": null,
+    "requires_pre_approval": false,
+    "description": "監査目的の精算は事前申請を要さない。設計書 §5.2 R-5"
+  }
+]

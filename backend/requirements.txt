@@ -1,0 +1,47 @@
+# Runtime dependencies, pinned from `pip freeze` after the first successful install
+# (M0 decision D-13). Implementation: implementation_plan.md section 2.1 / .agents/06-tech-stack.md section 2.
+# NOTE: keep this file ASCII-only; pip reads it with the OS locale codec (cp932 on this host).
+# Re-create the environment with: py -3.11 -m venv .venv && .\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-dev.txt
+# NOTE: on this host pip has no egress on its own (WinHTTP is "direct"); pass the WinINET proxy explicitly:
+#   .\.venv\Scripts\python.exe -m pip install --no-cache-dir --proxy "<WinINET proxy>" -r requirements.txt
+#   read it with: (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings').ProxyServer
+# npm does NOT need it (registry.npmjs.org answers directly).
+# M2 additions: python-multipart 0.0.34 (multipart upload) / pillow 13.0.0 (image quality checks).
+# pillow 13.0.0 was the latest release on PyPI with 0 OSV advisories on 2026-11-30
+# (9.x and 10.x carry dozens of advisories); re-check before bumping this pin.
+aiosqlite==0.22.1
+alembic==1.20.1
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.2.0
+cffi==2.1.1
+click==8.5.1
+colorama==0.4.6
+fastapi==0.165.0
+greenlet==3.5.6
+h11==0.16.0
+httptools==0.9.0
+idna==3.20
+librt==0.17.0
+Mako==1.4.3
+MarkupSafe==3.0.4
+opentelemetry-api==1.45.2
+pillow==13.0.0
+pydantic==2.14.4
+pydantic_core==2.50.5
+pydantic-settings==2.16.3
+pycparser==3.12
+python-dotenv==1.2.4
+python-multipart==0.0.34
+PyYAML==6.0.4
+SQLAlchemy==2.0.58
+starlette==1.10.0
+structlog==25.5.0
+typing_extensions==4.16.0
+typing-inspection==0.4.5
+tzdata==2026.6
+uvicorn==0.55.0
+watchfiles==1.3.0
+websockets==17.4

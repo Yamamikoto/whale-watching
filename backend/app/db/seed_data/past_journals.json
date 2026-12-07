@@ -1,0 +1,57 @@
+[
+  {
+    "journal_code": "HIST-2026-089",
+    "journal_date": "2026-09-12",
+    "vendor_name": "株式会社テスト商事 新宿店",
+    "narration": "新規開発チームとの打ち合わせに伴う会食。社外 2 名を含む。接待交際費として処理し、参加人数と議題を摘要に記載した。",
+    "account_code": "5140",
+    "amount_incl_tax": 33000,
+    "department": "営業部",
+    "decision_label": "APPROVED",
+    "decision_note": "社外取引先を含む飲食のため接待交際費が妥当と判断した。"
+  },
+  {
+    "journal_code": "HIST-2026-090",
+    "journal_date": "2026-09-20",
+    "vendor_name": "テストホテル新宿別館",
+    "narration": "大阪出張の宿泊。新幹線の移動と合わせて旅費交通費として処理した。事前申請の期間内であることを確認済み。",
+    "account_code": "5110",
+    "amount_incl_tax": 19800,
+    "department": "営業部",
+    "decision_label": "APPROVED",
+    "decision_note": "事前申請と整合しているため承認した。"
+  },
+  {
+    "journal_code": "HIST-2026-091",
+    "journal_date": "2026-10-02",
+    "vendor_name": "株式会社サンプルサービス 駅前店",
+    "narration": "社内メンバーのみの会議に伴う昼食。会議費として処理し、参加人数を摘要に記載した。",
+    "account_code": "5120",
+    "amount_incl_tax": 9000,
+    "department": "情報システム部",
+    "decision_label": "APPROVED",
+    "decision_note": "社内のみの飲食で会議費の範囲内と判断した。"
+  },
+  {
+    "journal_code": "HIST-2026-092",
+    "journal_date": "2026-10-18",
+    "vendor_name": "株式会社テスト商事 新宿店",
+    "narration": "夜間の接待飲食。登録番号の記載がなく経過措置の適用を検討したが、控除額の計算根拠が不足していた。",
+    "account_code": "5140",
+    "amount_incl_tax": 55000,
+    "department": "営業部",
+    "decision_label": "RETURNED_WITH_COMMENT",
+    "decision_note": "登録番号と控除額の根拠を確認できるよう再提出を求めた。"
+  },
+  {
+    "journal_code": "HIST-2026-093",
+    "journal_date": "2026-11-05",
+    "vendor_name": "テスト交通株式会社",
+    "narration": "顧客訪問のためのタクシー利用。移動区間と訪問先を摘要に記載し、旅費交通費として処理した。",
+    "account_code": "5110",
+    "amount_incl_tax": 3200,
+    "department": "営業部",
+    "decision_label": "APPROVED",
+    "decision_note": "移動の事実と区間が確認できるため承認した。"
+  }
+]

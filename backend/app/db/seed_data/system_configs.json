@@ -1,0 +1,58 @@
+[
+  {
+    "key": "green_threshold",
+    "value": "0.95",
+    "value_type": "float",
+    "allowed_min": "0.85",
+    "allowed_max": "0.99",
+    "description": "自動承認（GREEN）の下限スコア。設計書 §3.2 G7 / §4.14"
+  },
+  {
+    "key": "yellow_threshold",
+    "value": "0.80",
+    "value_type": "float",
+    "allowed_min": "0.60",
+    "allowed_max": null,
+    "description": "要確認（YELLOW）の下限スコア。上限は green_threshold - 0.01 を実行時に検証する。設計書 §3.2 G7 / §4.14"
+  },
+  {
+    "key": "receipt_expiry_days",
+    "value": "10",
+    "value_type": "int",
+    "allowed_min": "1",
+    "allowed_max": "90",
+    "description": "領収書の申請期限（日）。提出日時と領収書日付の差で判定する。設計書 §5.3(3) / §4.14"
+  },
+  {
+    "key": "allow_warn_count",
+    "value": "2",
+    "value_type": "int",
+    "allowed_min": "0",
+    "allowed_max": "10",
+    "description": "自動差戻しにしない WARN 件数の上限。設計書 §3.2 G2 / §4.14"
+  },
+  {
+    "key": "mock_ocr_enabled",
+    "value": "true",
+    "value_type": "bool",
+    "allowed_min": null,
+    "allowed_max": null,
+    "description": "モック OCR を有効にする（v2 は MOCK のみ）。設計書 §5.1 / §4.14"
+  },
+  {
+    "key": "demo_mode_banner",
+    "value": "true",
+    "value_type": "bool",
+    "allowed_min": null,
+    "allowed_max": null,
+    "description": "デモモードのバナーを表示する（llm_mode・ocr_source の明示）。設計書 §7.1 / §4.14"
+  },
+  {
+    "key": "budget_quota_monthly_yen",
+    "value": "0",
+    "value_type": "int",
+    "allowed_min": "0",
+    "allowed_max": null,
+    "description": "予算枠（月次・v2 はモック）。0 のは無制限として WARN を出さない。0 以外を値に置いたときだけ超過 WARN が出る。設計書 §5.2 R-5 / §4.14"
+  }
+]

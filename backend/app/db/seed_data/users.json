@@ -1,0 +1,50 @@
+[
+  {
+    "user_code": "EMP-001",
+    "display_name": "山田 太郎",
+    "department": "営業部",
+    "role_code": "APPLICANT",
+    "job_title": "主任",
+    "is_active": true
+  },
+  {
+    "user_code": "EMP-002",
+    "display_name": "鈴木 花子",
+    "department": "営業部",
+    "role_code": "APPLICANT",
+    "job_title": "担当",
+    "is_active": true
+  },
+  {
+    "user_code": "EMP-003",
+    "display_name": "佐藤 次郎",
+    "department": "経理部",
+    "role_code": "ACCOUNTING",
+    "job_title": "課長",
+    "is_active": true
+  },
+  {
+    "user_code": "EMP-004",
+    "display_name": "高橋 三郎",
+    "department": "情報システム部",
+    "role_code": "ADMIN",
+    "job_title": "部長",
+    "is_active": true
+  },
+  {
+    "user_code": "EMP-005",
+    "display_name": "伊藤 四郎",
+    "department": "監査室",
+    "role_code": "AUDITOR",
+    "job_title": "室長",
+    "is_active": true
+  },
+  {
+    "user_code": "EMP-006",
+    "display_name": "渡辺 五月",
+    "department": "経理部",
+    "role_code": "ACCOUNTING",
+    "job_title": "主任",
+    "is_active": true
+  }
+]

@@ -1,0 +1,52 @@
+[
+  {
+    "code": "5110",
+    "name": "旅費交通費",
+    "category": "TRAVEL",
+    "is_active": true,
+    "requires_pre_approval": false,
+    "default_tax_rate": 10,
+    "person_limit_amount": null,
+    "description": "社外移動に係る運賃・交通機関の利用料。宿泊を伴う出張は事前申請（TRIP）と突合する。設計書 §4.6 / §5.2 R-5"
+  },
+  {
+    "code": "5120",
+    "name": "会議費",
+    "category": "MEAL_INTERNAL",
+    "is_active": true,
+    "requires_pre_approval": false,
+    "default_tax_rate": null,
+    "person_limit_amount": 3000,
+    "description": "社内メンバーのみの飲食を伴う会議。1 人あたり基準額は役職別上限（role_limits）が優先される。設計書 §4.6 / §7.2"
+  },
+  {
+    "code": "5140",
+    "name": "接待交際費",
+    "category": "MEAL_EXTERNAL",
+    "is_active": true,
+    "requires_pre_approval": false,
+    "default_tax_rate": null,
+    "person_limit_amount": 10000,
+    "description": "社外取引先を含む飲食・接待。同席者名と取引先名の入力要件は §5.2 R-3、1 人あたり上限は §5.2 R-5 に従う。設計書 §4.6 / §7.2"
+  },
+  {
+    "code": "5170",
+    "name": "福利厚生費",
+    "category": "WELLBEING",
+    "is_active": true,
+    "requires_pre_approval": false,
+    "default_tax_rate": 10,
+    "person_limit_amount": null,
+    "description": "全社行事など福利厚生として取り扱う費用。設計書 §4.6 / §7.2"
+  },
+  {
+    "code": "5190",
+    "name": "水道光会議費",
+    "category": "OTHER",
+    "is_active": true,
+    "requires_pre_approval": false,
+    "default_tax_rate": 10,
+    "person_limit_amount": null,
+    "description": "光熱水費およびその他費用。勘定科目の切り分けに迷う場合は経理レビューへ回す。設計書 §4.6"
+  }
+]
