@@ -155,6 +155,7 @@ class ClaimSummaryCounts(BaseModel):
     yellow: int
     red: int
     returned: int
+    approved: int
     needs_human: int
 
 

@@ -299,10 +299,7 @@ def _visibility_filter(*, user: CurrentUser) -> ColumnElement[bool]:
     if user.role_code is not RoleCode.APPLICANT:
         return AuditLog.id.is_not(None)
     visible_claims = select(ExpenseClaim.id).where(
-        or_(
-            ExpenseClaim.applicant_id == user.user_id,
-            ExpenseClaim.department == user.department,
-        )
+        ExpenseClaim.applicant_id == user.user_id
     )
     return or_(
         AuditLog.claim_id.in_(visible_claims),

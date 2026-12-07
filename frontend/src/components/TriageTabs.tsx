@@ -17,6 +17,7 @@ export const TRIAGE_TAB_KEYS = [
   "NEEDS_REVIEW_YELLOW",
   "NEEDS_REVIEW_RED",
   "AUTO_APPROVED",
+  "APPROVED",
   "RETURNED_BY_AI",
   "RETURNED_BY_HUMAN",
 ] as const;
@@ -27,6 +28,7 @@ const TAB_HELP: Record<TriageTabKey, string> = {
   NEEDS_REVIEW_YELLOW: "確信度が中程度。論点を確認して 1 クリックで判断するキュー",
   NEEDS_REVIEW_RED: "確信度が低い・例外・根拠なし。詳細に精査するキュー",
   AUTO_APPROVED: "自動承認ゲートをすべて通過した伝票（人手確認なし）",
+  APPROVED: "経理が承認した伝票（職務分掌の確認用）",
   RETURNED_BY_AI: "決定論ルールで止まり、AI が差し戻した伝票",
   RETURNED_BY_HUMAN: "経理が人手で差し戻した伝票（AI 差戻しとは別）",
 };

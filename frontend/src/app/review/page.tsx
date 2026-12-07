@@ -109,6 +109,7 @@ function ReviewContent() {
     NEEDS_REVIEW_YELLOW: 0,
     NEEDS_REVIEW_RED: 0,
     AUTO_APPROVED: 0,
+    APPROVED: 0,
     RETURNED_BY_AI: 0,
     RETURNED_BY_HUMAN: 0,
   });
@@ -156,6 +157,7 @@ function ReviewContent() {
           NEEDS_REVIEW_YELLOW: response.summary.yellow,
           NEEDS_REVIEW_RED: response.summary.red,
           AUTO_APPROVED: response.summary.green,
+          APPROVED: response.summary.approved,
           RETURNED_BY_AI: response.summary.returned,
           RETURNED_BY_HUMAN: Math.max(
             0,
@@ -186,6 +188,8 @@ function ReviewContent() {
   useEffect(() => {
     if (selectedId === null) {
       setDetail(null);
+      setDetailLoading(false);
+      setDetailError(null);
       return;
     }
     const controller = new AbortController();
@@ -292,6 +296,9 @@ function ReviewContent() {
         setActionResult(response);
         setComposer(null);
         setComment("");
+        // 承認は「承認済」、人差戻しは「人手差戻し」タブへ移して結果を見せる。
+        if (action === "APPROVE") setTab("APPROVED");
+        else if (action === "RETURN") setTab("RETURNED_BY_HUMAN");
         reload();
       } catch (raw) {
         const error = ensureApiError(raw);

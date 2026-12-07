@@ -693,13 +693,10 @@ async def _load_visible_claim_or_404(
 
 
 def _visibility_condition(user: CurrentUser) -> ColumnElement[bool]:
-    """一覧で見える範囲（§6.7 の表。ACCOUNTING / ADMIN / AUDITOR は全件、申請者は自分と自部署）。"""
-    if user.role_code in _READ_ROLES:
-        return ExpenseClaim.id.is_not(None)
-    return or_(
-        ExpenseClaim.applicant_id == user.user_id,
-        ExpenseClaim.department == user.department,
-    )
+    """一覧で見える範囲（§6.7 を改定。ACCOUNTING / ADMIN / AUDITOR は全件、APPLICANT は自分のみ）。"""
+    if user.role_code is RoleCode.APPLICANT:
+        return ExpenseClaim.applicant_id == user.user_id
+    return ExpenseClaim.id.is_not(None)
 
 
 def _order_by_with_sort(query: Any, sort_field: str, descending: bool) -> Any:
@@ -796,11 +793,13 @@ async def _summary_counts(db: AsyncSession, visible: ColumnElement[bool]) -> Cla
     red = counts.get(ClaimStatus.NEEDS_REVIEW_RED.value, 0)
     returned = counts.get(ClaimStatus.RETURNED_BY_AI.value, 0)
     returned_by_human = counts.get(ClaimStatus.RETURNED_BY_HUMAN.value, 0)
+    approved = counts.get(ClaimStatus.APPROVED.value, 0)
     return ClaimSummaryCounts(
         green=green,
         yellow=yellow,
         red=red,
         returned=returned,
+        approved=approved,
         needs_human=yellow + red + returned_by_human,
     )
 

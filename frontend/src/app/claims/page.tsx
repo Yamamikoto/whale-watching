@@ -50,7 +50,12 @@ function ClaimsContent() {
   const { session } = useShell();
   const role = session?.user.role_code ?? null;
   const allowed =
-    role === "APPLICANT" || role === "ACCOUNTING" || role === "ADMIN";
+    role === "APPLICANT" ||
+    role === "ACCOUNTING" ||
+    role === "ADMIN" ||
+    role === "AUDITOR";
+  const privileged =
+    role === "ACCOUNTING" || role === "ADMIN" || role === "AUDITOR";
 
   const [status, setStatus] = useState("");
   const [items, setItems] = useState<ClaimListItem[]>([]);
@@ -115,7 +120,7 @@ function ClaimsContent() {
       <div className="page-container">
         <StateEmpty
           title="この画面は利用できません"
-          reason="自分の伝票の一覧は、申請者・経理・管理者のみ利用できます。"
+          reason="伝票一覧は、申請者・経理・管理者・監査のみ利用できます。"
           action={
             <Link href="/" className="btn-primary">
               ダッシュボードへ戻る
@@ -130,9 +135,13 @@ function ClaimsContent() {
     <div className="page-container">
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="page-title">自分の伝票</h1>
+          <h1 className="page-title">{privileged ? "全ての伝票" : "自分の伝票"}</h1>
           <p className="mt-1 text-caption text-ink-secondary">
-            提出した伝票と、AI・人間の判定状況の一覧です。
+            {privileged
+              ? `全ロールの伝票と、AI・人間の判定状況の一覧です${
+                  role === "AUDITOR" ? "（読み取り専用）" : ""
+                }。`
+              : "提出した伝票と、AI・人間の判定状況の一覧です。"}
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
@@ -186,12 +195,16 @@ function ClaimsContent() {
             reason={
               status
                 ? "この状態の伝票はありません。別の状態を選んでください。"
-                : "まだ伝票を提出していません。経費精算の申請から作成できます。"
+                : privileged
+                  ? "表示できる伝票がありません。"
+                  : "まだ伝票を提出していません。経費精算の申請から作成できます。"
             }
             action={
-              <Link href="/apply" className="btn-primary">
-                経費精算の申請へ
-              </Link>
+              role === "APPLICANT" ? (
+                <Link href="/apply" className="btn-primary">
+                  経費精算の申請へ
+                </Link>
+              ) : undefined
             }
           />
         </div>

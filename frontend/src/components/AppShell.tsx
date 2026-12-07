@@ -186,10 +186,15 @@ function navItemsFor(session: Session | null): NavItem[] {
     { href: "/", label: "ダッシュボード", icon: LayoutDashboard },
   ];
   if (role === "APPLICANT" || role === "ACCOUNTING" || role === "ADMIN") {
-    items.push(
-      { href: "/apply", label: "経費精算の申請", icon: FileText },
-      { href: "/claims", label: "自分の伝票", icon: ClipboardList },
-    );
+    items.push({ href: "/apply", label: "経費精算の申請", icon: FileText });
+    items.push({
+      href: "/claims",
+      label: role === "APPLICANT" ? "自分の伝票" : "全ての伝票",
+      icon: ClipboardList,
+    });
+  }
+  if (role === "AUDITOR") {
+    items.push({ href: "/claims", label: "全ての伝票", icon: ClipboardList });
   }
   if (role === "ACCOUNTING" || role === "ADMIN") {
     items.push({ href: "/review", label: "レビュー", icon: ShieldCheck });

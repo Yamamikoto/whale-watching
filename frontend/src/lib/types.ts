@@ -72,6 +72,7 @@ export type ClaimAttendees = {
 
 export type ClaimSummaryCounts = {
   green: number;
+  approved: number;
   yellow: number;
   red: number;
   returned: number;
