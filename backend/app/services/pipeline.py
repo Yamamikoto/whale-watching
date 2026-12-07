@@ -543,10 +543,17 @@ async def _run_stage3(run_id: int) -> None:
             pipeline_run_id=run_id,
             outcome=retrieval,
         )
+        account = await db.scalar(
+            select(AccountCode).where(AccountCode.code == str(claim.selected_account_code))
+        )
         request = stage3_rag.build_llm_request(
             claim=claim,
             items=items,
-            account_name=str(claim.selected_account_code),
+            account_name=(
+                str(account.name)
+                if account is not None
+                else str(claim.selected_account_code)
+            ),
             retrieval=retrieval,
         )
         run.stage_progress = _progress_with_warn("STAGE3", run)

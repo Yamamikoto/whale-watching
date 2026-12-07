@@ -248,6 +248,27 @@ def _extract_content(body: Mapping[str, Any]) -> str:
     return content
 
 
+def _json_object_text(content: str) -> str:
+    """本文から JSON オブジェクト部分を取り出す（前置き・コードフェンスを許容）。
+
+    ローカルモデルは指示に反して説明文や ``` を付けることがある。**抽出後に
+    Pydantic で厳密に検証**するため、スキーマ違反は従来どおり `INVALID_SCHEMA` になる。
+    """
+    text = content.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        raise LlmSchemaError("JSON オブジェクトが見つからない")
+    return text[start : end + 1]
+
+
 def _extract_usage(body: Mapping[str, Any]) -> tuple[int | None, int | None]:
     usage = body.get("usage")
     if not isinstance(usage, Mapping):
@@ -375,7 +396,9 @@ class LlmClient:
                         try:
                             body = response.json()
                             content = _extract_content(body)
-                            parsed = LlmReasoning.model_validate_json(content)
+                            parsed = LlmReasoning.model_validate_json(
+                                _json_object_text(content)
+                            )
                         except (ValueError, LlmSchemaError, ValidationError):
                             return self._outcome(
                                 LlmCallStatus.INVALID_SCHEMA,
