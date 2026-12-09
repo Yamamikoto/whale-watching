@@ -33,6 +33,8 @@ import { DemoModeBanner } from "./DemoModeBanner";
 import { SideNav, type NavItem } from "./SideNav";
 import { StateLoading } from "./StateLoading";
 import { StateError } from "./StateError";
+import { clearCsrfToken, getCsrfToken } from "../lib/api";
+import type { AuthConfig } from "../lib/types";
 
 /** `GET /auth/me` の応答（§6.0(e)。画面が必要になる語だけを受け取る）。 */
 export type SessionUser = {
@@ -113,6 +115,27 @@ class ShellRequestError extends Error {
 }
 
 /**
+ * §8.2 の `GET /auth/config` から Access ログアウト URL だけを取り出す（C3。
+ * 値が有るときだけ true（=access デプロイで `ACCESS_APP_ORIGIN` 設定済み）。
+ * 失敗・設定無しは null＝ローカル開発は従来どおり /login へ寄せる。
+ */
+async function readAccessLogoutUrl(): Promise<string | null> {
+  try {
+    const response = await fetch("/api/v1/auth/config", {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    const config = (await response.json()) as AuthConfig;
+    return config.access_logout_url || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * shell が使うセッション状態（認証画面だけ `enforce: false` で使う）。
  * 401 のときは `/login` へ寄せ、それ以外は §7.6 のエラー面へ出す。
  */
@@ -132,12 +155,36 @@ export function useShellSession(options: { enforce?: boolean } = {}): ShellState
     setAttempt((current) => current + 1);
   }, []);
 
+  /**
+   * ログアウト（C3・§8.4）: CSRF 二重送信付きでアプリセッションを失効させ、
+   * access デプロイ（`/auth/config` に Access ログアウト URL がある）ときだけ
+   * そこへ全ページ遷移する。local は従来どおり `/login` のまま。
+   * 失敗時も従来どおり /login へ寄せる（サーバー側だけ残る可能性はセッション失効で無効）。
+   */
   const logout = useCallback(() => {
-    void fetch("/api/v1/auth/logout", {
-      method: "POST",
-      credentials: "include",
-      headers: JSON_HEADERS,
-    }).finally(() => router.replace("/login"));
+    void (async () => {
+      let accessLogoutUrl: string | null = null;
+      try {
+        const csrfToken = await getCsrfToken();
+        const response = await fetch("/api/v1/auth/logout", {
+          method: "POST",
+          credentials: "include",
+          cache: "no-store",
+          headers: { ...JSON_HEADERS, "X-CSRF-Token": csrfToken },
+        });
+        if (response.ok) {
+          accessLogoutUrl = await readAccessLogoutUrl();
+        }
+      } catch {
+        // 失敗（CSRF 取得不可・セッション失効含む）は握って /login へ寄せる（従来動作）
+      }
+      clearCsrfToken();
+      if (accessLogoutUrl) {
+        window.location.assign(accessLogoutUrl);
+        return;
+      }
+      router.replace("/login");
+    })();
   }, [router]);
 
   useEffect(() => {

@@ -31,6 +31,18 @@ export type CsrfTokenResponse = {
   expires_at: string;
 };
 
+/**
+ * `GET /api/v1/auth/config` の応答（デプロイ計画書 §8.2 表。C3 で F3 拡張込みの最新形）。
+ * `session_ttl_hours` はアプリセッションの絶対時間（local=8 / access=12。§8.3）、
+ * `access_logout_url` は access モード + `ACCESS_APP_ORIGIN` 設定時だけ値が入る（§8.1・§8.4）。
+ */
+export type AuthConfig = {
+  auth_mode: "local" | "access";
+  access_team_domain: string | null;
+  session_ttl_hours: number;
+  access_logout_url: string | null;
+};
+
 /** §6.0(b) のエラー本文（`api.ts` が `ApiError` に読み替える）。 */
 export type ApiErrorEnvelope = {
   error: {
