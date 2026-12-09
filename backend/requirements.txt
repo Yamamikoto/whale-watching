@@ -9,6 +9,9 @@
 # M2 additions: python-multipart 0.0.34 (multipart upload) / pillow 13.0.0 (image quality checks).
 # pillow 13.0.0 was the latest release on PyPI with 0 OSV advisories on 2026-11-30
 # (9.x and 10.x carry dozens of advisories); re-check before bumping this pin.
+# C2 additions (Cloudflare Access JWT verification): PyJWT 2.15.1 / cryptography 51.0.1.
+# These are the versions installed and verified on 2026-12-08 via the WinINET proxy (latest
+# PyPI releases at that time). cffi / pycparser were already present and are unchanged.
 aiosqlite==0.22.1
 alembic==1.20.1
 annotated-doc==0.0.7
@@ -19,6 +22,7 @@ argon2-cffi-bindings==26.2.0
 cffi==2.1.1
 click==8.5.1
 colorama==0.4.6
+cryptography==51.0.1
 fastapi==0.165.0
 greenlet==3.5.6
 h11==0.16.0
@@ -33,6 +37,7 @@ pydantic==2.14.4
 pydantic_core==2.50.5
 pydantic-settings==2.16.3
 pycparser==3.12
+PyJWT==2.15.1
 python-dotenv==1.2.4
 python-multipart==0.0.34
 PyYAML==6.0.4
