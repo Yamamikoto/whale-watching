@@ -11,7 +11,9 @@
 - `pipeline_runs` の部分一意 index に **PostgreSQL 側の述語を追加**（0009 は SQLite のみだった）。
 - PostgreSQL のときだけ `pg_trgm` 拡張を作る（§5.3。Neon では既定作成済みのため IF NOT EXISTS）。
 
-downgrade は対称（追加したものだけ消す。既存データは触らない）。
+downgrade は対称（追加したものだけ消す。既存データは触らない。ただし `pg_trgm` 拡張は
+IF NOT EXISTS で作る側が既存運用なので downgrade では残す。`users.email` の列削除は
+SQLite のみ batch 複製、PG は素の ALTER で行う）。
 """
 
 from __future__ import annotations
@@ -94,7 +96,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     if _is_postgres():
-        op.execute("DROP EXTENSION IF EXISTS pg_trgm")
+        # pg_trgm は落とさない: upgrade の CREATE は IF NOT EXISTS（Neon は既定作成済み）で、
+        # 元から在った物を削除するのは対称性の原則に反する。拡張は存在させておいても害がない
+        # （trgm 依存 index は C5 で追加される側。この downgrade で 0 にはしない）。
         for table in ("rag_retrievals", "vector_indexes"):
             op.drop_constraint(f"ck_{table}_backend", table, type_="check")
             op.create_check_constraint(
@@ -122,5 +126,9 @@ def downgrade() -> None:
     op.drop_index("idx_rag_claim_run", table_name="rag_retrievals")
     op.drop_index("idx_sessions_expires_at", table_name="sessions")
     op.drop_index("uq_users_email", table_name="users")
-    with op.batch_alter_table("users", recreate="always") as batch_op:
-        batch_op.drop_column("email")
+    # `email` の列削除は両方言ネイティブの ALTER TABLE DROP COLUMN で行う
+    # （PG の ALTER、SQLite は 3.35 以降の native drop。batch 複製 recreate="always" は、
+    # 元 table の DROP TABLE 時に implicit DELETE が走り、foreign_keys=ON（alembic env.py:89）の
+    # 下で 13 表から参照される users が FK 制約違反になる。空 DB の roundtrip テストは
+    # 0 行で発動しないため検せず、dev DB で初めて再現した――レビュー F1 の本態）。
+    op.drop_column("users", "email")
