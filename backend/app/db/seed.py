@@ -198,8 +198,11 @@ async def seed_access_users() -> int:
     （= §9 C2 の「未使用ハッシュで作成」）。
 
     突合は正規化（lowercase）メールで行い 2 回目は 0 件。**ファイル不在は何も入れず 0 を返す**
-    （local 開発では access ユーナーを作らない）。メールは PII なのでログ・エラーに値を
+    （local 開発では access ユーザーを作らない）。メールは PII なのでログ・エラーに値を
     載せず、行番号だけを伝える。
+    `display_name` 未指定時の既定はメールのローカル部（`user@` の左側）だが、これは /auth/me
+    で本人に返る自分の情報であり、§ の「公開ファイルに載せない（＝メールアドレスの値）」の
+    対象ではないため許容する（レビュー F6 への注記）。
     """
     settings = get_settings()
     path = Path(settings.access_users_file)

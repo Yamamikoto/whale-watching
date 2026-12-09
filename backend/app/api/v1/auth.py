@@ -31,6 +31,7 @@ from app.constants import (
     AUDIT_EVENT_AUTH_LOGIN,
     AUDIT_EVENT_AUTH_LOGIN_FAILED,
     AUDIT_EVENT_AUTH_LOGOUT,
+    AUTH_ACCESS_RATE_LIMIT_PER_MINUTE,
     CACHE_CONTROL_NO_STORE,
     CSRF_COOKIE_NAME,
     LOGIN_LOCK_MINUTES,
@@ -65,6 +66,7 @@ from app.security.deps import (
     require_csrf,
 )
 from app.security.password import dummy_verify, verify_password
+from app.security.ratelimit import anonymous_rate_limit
 from app.security.session_policy import resolve_session_policy
 from app.security.session_store import create_session, revoke_session, sign_session_id, utc_now
 from app.services import audit_chain
@@ -369,13 +371,22 @@ async def read_auth_config(response: Response) -> AuthConfigResponse:
     responses={
         401: {"description": "Access JWT が不正・未提供"},
         403: {"description": "ローカルモード / 未登録メール（ACCESS_USER_NOT_PROVISIONED）"},
+        429: {"description": "1 分あたりの bootstrap 上限超過（RATE_LIMITED）"},
         503: {"description": "JWKS 取得不可（ACCESS_UNAVAILABLE）"},
     },
 )
-async def access_bootstrap(request: Request, response: Response) -> LoginResponse:
+async def access_bootstrap(
+    request: Request,
+    response: Response,
+    # §8.5 のアプリ側制限（10 回/分/IP。認証前のエンドポイントなので IP 基準）。
+    _: Annotated[
+        None, Depends(anonymous_rate_limit("auth_access", AUTH_ACCESS_RATE_LIMIT_PER_MINUTE))
+    ],
+) -> LoginResponse:
     """`Cf-Access-Jwt-Assertion` を検証し、メール対応付けでセッションと CSRF を発行する（§8.2）。
 
-    監査にはメール・トークン値を載せない。対応付けまで `user_code` は `n/a` とする。成功時の
+    監査にはメール・トークン値を載せない。対応付けできなかった失敗のみ `user_code` は `n/a` とし、
+    成功時は実 user_code を残す（§8.2:299「監査には user_code のみ」）。成功時の
     応答はログインと同一形（`LoginResponse`）で、フロントはこれを bootstrap 応答として扱う。
     """
     settings = get_settings()
@@ -438,7 +449,10 @@ async def access_bootstrap(request: Request, response: Response) -> LoginRespons
             )
 
     if audit is not None:
-        await _record_auth_audit(request=request, audit=audit, user_code="n/a")
+        # 監査には user_code のみを載せる（§8.2:299）。成功時は実 user_code、
+        # 対応付け失敗（未登録）は本人特定前のため n/a のまま残す
+        actor_code = outcome.body.user.user_code if outcome is not None else "n/a"
+        await _record_auth_audit(request=request, audit=audit, user_code=actor_code)
 
     if outcome is None:
         logger.info("auth.access", outcome="not_provisioned")

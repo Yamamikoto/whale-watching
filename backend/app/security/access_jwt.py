@@ -30,6 +30,7 @@ from app.constants import (
     CF_ACCESS_CLOCK_SKEW_SECONDS,
     CF_ACCESS_JWKS_CACHE_TTL_SECONDS,
     CF_ACCESS_JWKS_PATH,
+    CF_ACCESS_JWKS_TIMEOUT_SECONDS,
 )
 
 logger = structlog.get_logger(__name__)
@@ -99,11 +100,15 @@ async def _fetch_jwks(team_domain: str) -> dict[str, dict[str, Any]]:
     """JWKS を取得し `{kid: jwk}` に畳む（取得失敗は unavailable に寄せる）。"""
     url = f"https://{team_domain}{CF_ACCESS_JWKS_PATH}"
     try:
-        async with httpx.AsyncClient(transport=_transport, timeout=10.0) as client:
+        async with httpx.AsyncClient(
+            transport=_transport, timeout=CF_ACCESS_JWKS_TIMEOUT_SECONDS
+        ) as client:
             response = await client.get(url, headers={"accept": "application/json"})
             response.raise_for_status()
             payload = response.json()
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, ValueError) as exc:
+        # 通信・HTTP ステータスだけでなく、200 でも中身が非 JSON（プロキシの HTML ページ等）の
+        # JSONDecodeError も含めて「鍵取得失敗」と扱う（§8.5: 鍵なしは 503 fail-closed に寄せる）
         logger.warning(
             "access_jwks.fetch_failed", team_domain=team_domain, error=type(exc).__name__
         )
@@ -162,7 +167,8 @@ async def verify_access_jwt(token: str, settings: Settings | None = None) -> Acc
             audience=current.access_aud,
             issuer=f"https://{current.access_team_domain}",
             leeway=CF_ACCESS_CLOCK_SKEW_SECONDS,
-            options={"require": ["exp", "aud"]},
+            # §8.5 は exp / nbf / aud を必須とする（nbf 無しトークンは通さない）
+            options={"require": ["exp", "aud", "nbf"]},
         )
     except AccessJwtError:
         raise

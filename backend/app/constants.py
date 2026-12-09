@@ -66,6 +66,8 @@ CF_ACCESS_JWKS_PATH: str = "/cdn-cgi/access/certs"
 CF_ACCESS_JWKS_CACHE_TTL_SECONDS: int = 3600
 # exp/nbf の許容スキレ（時計ずれ対策。JWKS 署名検証は PyJWT の leeway に渡す）
 CF_ACCESS_CLOCK_SKEW_SECONDS: int = 60
+# JWKS 取得のタイムアウト（秒。超えたら取得失敗に寄せて fail-closed → 503。レビュー F10 で集約）
+CF_ACCESS_JWKS_TIMEOUT_SECONDS: float = 10.0
 
 # --- CSRF（設計書 §5.8: 二重送信。Cookie とヘッダの一致を検証） ---
 CSRF_COOKIE_NAME: str = "csrf_token"
@@ -78,6 +80,9 @@ LOGIN_LOCK_MINUTES: int = 15
 RATE_LIMIT_WINDOW_SECONDS: int = 60
 PRECHECK_RATE_LIMIT_PER_MINUTE: int = 30
 LIST_RATE_LIMIT_PER_MINUTE: int = 240
+# デプロイ計画書 §8.5: POST /auth/access は 10 回/分/IP。認証前のエンドポイントなので
+# ログインユーザーではなくクライアント IP で数える（WAF 側の 10/min は C9。アプリ側も維持する）
+AUTH_ACCESS_RATE_LIMIT_PER_MINUTE: int = 10
 
 
 # ---------------------------------------------------------------------------
