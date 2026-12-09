@@ -131,11 +131,23 @@ class User(Base, TimestampMixin):
     role_code: Mapped[str] = mapped_column(String(20), nullable=False)
     job_title: Mapped[str | None] = mapped_column(String(50))
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Cloudflare Access のメール対応付け（§7.4。local のみの運用では NULL のまま）。
+    # 値は seed 側で必ず lowercase に正規化し、部分一意は WHERE 句つき（両方言）
+    email: Mapped[str | None] = mapped_column(String(254))
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     failed_login_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime)
 
-    __table_args__ = (_enum_check("users", "role_code", RoleCode),)
+    __table_args__ = (
+        _enum_check("users", "role_code", RoleCode),
+        Index(
+            "uq_users_email",
+            "email",
+            unique=True,
+            sqlite_where=text("email IS NOT NULL"),
+            postgresql_where=text("email IS NOT NULL"),
+        ),
+    )
 
 
 class Session(Base):
@@ -151,6 +163,11 @@ class Session(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+
+    __table_args__ = (
+        # セッションの掃除（期限切れ行の削除）を `expires_at` 走査にさせるための index（§7.4）
+        Index("idx_sessions_expires_at", "expires_at"),
+    )
 
 
 class CsrfToken(Base):
@@ -326,6 +343,8 @@ class AuditLog(Base):
         _enum_check("audit_logs", "stage", AuditStage),
         _enum_check("audit_logs", "actor_type", ActorType),
         Index("idx_audit_trace", "trace_id"),
+        # 伝票ごとの連鎖確認（§7.4 の追加 index）
+        Index("idx_audit_claim_seq", "claim_id", "chain_seq"),
     )
 
 
@@ -548,7 +567,11 @@ class RagRetrieval(Base):
     snippet_masked: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
 
-    __table_args__ = (_enum_check("rag_retrievals", "backend", RagBackend),)
+    __table_args__ = (
+        _enum_check("rag_retrievals", "backend", RagBackend),
+        # 孤立行の掃除と実行単位の検索に使う複合 index（§7.4 / §5.8 の orphan recovery 補助）
+        Index("idx_rag_claim_run", "claim_id", "pipeline_run_id"),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -587,6 +610,8 @@ class PipelineRun(Base):
             "claim_id",
             unique=True,
             sqlite_where=text(ACTIVE_RUN_STATUS_PREDICATE),
+            # 0010 で PostgreSQL 側にも同じ述語を追加（両方言で同じ防御にする）
+            postgresql_where=text(ACTIVE_RUN_STATUS_PREDICATE),
         ),
     )
 

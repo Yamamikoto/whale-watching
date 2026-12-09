@@ -52,6 +52,21 @@ SESSION_TOKEN_BYTES: int = 32
 SESSION_TTL_HOURS: int = 8
 SESSION_COOKIE_PATH: str = "/"
 
+# --- Cloudflare Access（デプロイ計画書 §8.3 / `AUTH_MODE=access` のときだけ効く） -----------
+# local モード（dev・test）は上の 8 時間固定がそのまま正のまま、何もしない。
+# access モードのアプリセッション既定はこの値を使う（`SESSION_INACTIVITY_MINUTES` /
+# `SESSION_ABSOLUTE_HOURS` で上書き可。prod・ステージング変数で 30/12 を明示する）。
+ACCESS_SESSION_INACTIVITY_MINUTES: int = 30
+ACCESS_SESSION_ABSOLUTE_HOURS: int = 12
+# Access が注入する JWT ヘッダと JWKS（§8.2。ヘッダ名・JWKS パスは Cloudflare の規約）
+# JWKS パスは計画書 §8.1 / 公式「Validate JWTs」の `https://<team>…/cdn-cgi/access/certs` が正
+# （当初値 `/.well-known/cf-access-jwks/v1` は公式・計画書のいずれにも実在未確認のため訂正）
+CF_ACCESS_JWT_HEADER: str = "Cf-Access-Jwt-Assertion"
+CF_ACCESS_JWKS_PATH: str = "/cdn-cgi/access/certs"
+CF_ACCESS_JWKS_CACHE_TTL_SECONDS: int = 3600
+# exp/nbf の許容スキレ（時計ずれ対策。JWKS 署名検証は PyJWT の leeway に渡す）
+CF_ACCESS_CLOCK_SKEW_SECONDS: int = 60
+
 # --- CSRF（設計書 §5.8: 二重送信。Cookie とヘッダの一致を検証） ---
 CSRF_COOKIE_NAME: str = "csrf_token"
 CSRF_HEADER_NAME: str = "X-CSRF-Token"
@@ -467,6 +482,8 @@ class RagBackend(StrEnum):
     SQLITE_FTS5 = "SQLITE_FTS5"
     SQLITE_JSON_VECTOR = "SQLITE_JSON_VECTOR"
     PGVECTOR = "PGVECTOR"
+    #: PostgreSQL の `pg_trgm`（部分一致・類似度）。デプロイ計画書 §5.3（Neon では拡張が既定）
+    POSTGRES_TRGM = "POSTGRES_TRGM"
 
 
 class AuditStage(StrEnum):

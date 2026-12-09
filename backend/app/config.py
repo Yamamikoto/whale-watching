@@ -37,6 +37,21 @@ class Settings(BaseSettings):
     app_timezone: str = "Asia/Tokyo"
     log_level: str = "INFO"
 
+    # Cloudflare デプロイ（デプロイ計画書 §8.3 / §14.2 Q7）。local = 自前セッション（現状の正）。
+    # access は Access JWT を毎回検証し、アプリセッションは 30 分スライド / 12 時間絶対になる
+    auth_mode: Literal["local", "access"] = "local"
+    # 以下は `AUTH_MODE=access` のときだけ必須になる（prod で fail-fast。値は Worker Secrets）
+    access_team_domain: str = ""
+    access_aud: str = ""
+    access_app_origin: str = ""
+    # Access ユーザー対応付けファイル（Git 管理外。`backend/access_users.local.json` 配置）
+    access_users_file: str = str(BACKEND_DIR / "access_users.local.json")
+
+    # セッション方針の上書き（未設定なら `AUTH_MODE` ごとの既定を使う）。
+    # local の既定は現状どおり 8 時間固定、access の既定は 30 分スライド / 12 時間絶対
+    session_inactivity_minutes: int | None = None
+    session_absolute_hours: int | None = None
+
     # 認証（M1）・LLM（M3）で使う。M0 では値を参照しない（未設定で起動できることを保証する）
     session_secret_key: str = ""
     openai_api_key: str = ""
@@ -102,12 +117,37 @@ def _reject_missing_secret_in_prod(settings: Settings) -> None:
         )
 
 
+def _reject_access_mode_config(settings: Settings) -> None:
+    """`AUTH_MODE=access` で接続に必要なのに欠けている設定を fail-fast する（計画書 §8.3）。
+
+    メッセージに値は書かない（team ドメインは公開情報だが、欠け方を列挙して設定漏れを伝える）。
+    """
+    if settings.auth_mode != "access" or settings.app_env != "prod":
+        return
+    missing = [
+        name
+        for name, value in (
+            ("ACCESS_TEAM_DOMAIN", settings.access_team_domain),
+            ("ACCESS_AUD", settings.access_aud),
+            ("ACCESS_APP_ORIGIN", settings.access_app_origin),
+        )
+        if not value
+    ]
+    if missing:
+        raise RuntimeError(
+            f"APP_ENV=prod + AUTH_MODE=access には {', '.join(missing)} が必須です"
+            "（デプロイ計画書 §8.3 / 付録 A）。"
+        )
+
+
 def validate_production_settings(settings: Settings | None = None) -> None:
     """起動前に確認する prod 用の設定検査（fail-fast）。dev / test では何もしない。
 
     `app.main.lifespan` と `get_session_secret()` の両地点から呼ぶ。
     """
-    _reject_missing_secret_in_prod(get_settings() if settings is None else settings)
+    current = get_settings() if settings is None else settings
+    _reject_missing_secret_in_prod(current)
+    _reject_access_mode_config(current)
 
 
 def get_session_secret() -> str:

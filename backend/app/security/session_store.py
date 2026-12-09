@@ -71,16 +71,25 @@ async def create_session(
     ip: str | None = None,
     user_agent: str | None = None,
     now: datetime | None = None,
+    ttl_hours: int | None = None,
 ) -> tuple[str, Session]:
-    """新しいセッション行を作り、`(署名前の session_id, Session)` を返す（commit は呼び出し側）。"""
+    """新しいセッション行を作り、`(署名前の session_id, Session)` を返す（commit は呼び出し側）。
+
+    `ttl_hours` を渡すとその絶対時間で切る（access モードの 12 時間など。
+    省略時は現状どおり 8 時間を使う）。
+    """
     issued_at = now or utc_now()
     session_id = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
+    if ttl_hours is None:
+        expires_at = session_expires_at(issued_at)
+    else:
+        expires_at = issued_at + timedelta(hours=ttl_hours)
     row = Session(
         session_id_hash=hash_session_id(session_id),
         user_id=user_id,
         ip=(ip[:45] if ip else None),
         user_agent=(user_agent[:400] if user_agent else None),
-        expires_at=session_expires_at(issued_at),
+        expires_at=expires_at,
         created_at=issued_at,
     )
     db.add(row)

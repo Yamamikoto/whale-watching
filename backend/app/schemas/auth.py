@@ -24,6 +24,18 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class AuthConfigResponse(BaseModel):
+    """`GET /auth/config` の応答（デプロイ計画書 §6.0 追記・認証方式の公開）。
+
+    秘密値は返さない。フロントは `auth_mode` でログイン導線（Access か自前画面か）を分ける。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    auth_mode: Literal["local", "access"]
+    access_team_domain: str | None = None
+
+
 class UserSummary(BaseModel):
     """画面に出す最小のユーザー情報（内部 `id` は出さない＝§4.0 公開 ID の方針）。"""
 

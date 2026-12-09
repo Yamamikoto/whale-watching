@@ -1,11 +1,15 @@
-"""認証 API（設計書 §5.8 / §6.0(e)）: login / logout / me / csrf-token。
+"""認証 API（設計書 §5.8 / §6.0(e)）: login / logout / me / csrf-token + Access 拡張。
 
 - `POST /auth/login`: ロック判定 → パスワード検証 → セッション発行 → CSRF 発行 → Cookie 設定。
   ユーザー不明とパスワード不一致は**同一メッセージ・同一 401**（ユーザー列挙を防ぐ）。
   5 回失敗で 15 分ロックし、ロック中の試行は 429 `LOGIN_LOCKED` + `Retry-After`。
+  `AUTH_MODE=access` のデプロイでは **403 `AUTH_MODE_ACCESS`**（パスワードログインを無効化）。
 - `POST /auth/logout`: `sessions.revoked_at` を立てる（CSRF 検証つき＝書き込み API）。
 - `GET /auth/me`: 自分・ロール・権限・氏名。
 - `GET /auth/csrf-token`: 二重送信トークンの再発行（非 HttpOnly Cookie と本文の両方に返す）。
+- `GET /auth/config`: 認証方式の公開（デプロイ計画書 §6.0 追記。秘密値は返さない）。
+- `POST /auth/access`: Access JWT を検証し、メール対応付けでアプリセッションを発行する
+  （§8.2 の bootstrap。ユーザー未登録は 403 `ACCESS_USER_NOT_PROVISIONED`）。
 
 エラーコードは §6.0(b) の 401/403/429 の系統に合わせる（`AUTH_FAILED` は 401 の詳細コード）。
 パスワード・ハッシュ・セッショントークンは応答にもログにも出さない。
@@ -19,7 +23,7 @@ from typing import Annotated, Any
 
 import structlog
 from fastapi import APIRouter, Depends, Request, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.constants import (
@@ -33,7 +37,6 @@ from app.constants import (
     LOGIN_MAX_FAILED_ATTEMPTS,
     SESSION_COOKIE_NAME,
     SESSION_COOKIE_PATH,
-    SESSION_TTL_HOURS,
     ActorType,
     AuditStage,
     RoleCode,
@@ -42,6 +45,7 @@ from app.db.models import Session, User
 from app.db.session import session_scope
 from app.errors import AppError
 from app.schemas.auth import (
+    AuthConfigResponse,
     CsrfTokenResponse,
     LoginRequest,
     LoginResponse,
@@ -51,12 +55,17 @@ from app.schemas.auth import (
 )
 from app.security.csrf import issue_csrf_token, revoke_csrf_token
 from app.security.deps import (
+    ACCESS_UNAVAILABLE_CODE,  # noqa: F401  （API のレスポンス記述に使うため import を保つ）
+    ACCESS_USER_NOT_PROVISIONED_CODE,
+    AUTH_MODE_ACCESS_CODE,
     CurrentUser,
+    authenticate_access_request,
     get_current_user,
     permissions_for_role,
     require_csrf,
 )
 from app.security.password import dummy_verify, verify_password
+from app.security.session_policy import resolve_session_policy
 from app.security.session_store import create_session, revoke_session, sign_session_id, utc_now
 from app.services import audit_chain
 
@@ -87,7 +96,8 @@ def _user_summary(user: CurrentUser) -> UserSummary:
 
 
 def _cookie_max_age() -> int:
-    return SESSION_TTL_HOURS * 3600
+    # 絶対時間は `AUTH_MODE` ごとの方針（session_policy）に集約。local は従来どおり 8 時間
+    return resolve_session_policy().cookie_max_age_seconds
 
 
 def _set_session_cookie(response: Response, signed_session_id: str) -> None:
@@ -160,6 +170,13 @@ async def _record_auth_audit(
 )
 async def login(payload: LoginRequest, request: Request, response: Response) -> LoginResponse:
     """認証してセッションを開始する（§5.8）。認証イベントは `STAGE0_AUTH` に残す。"""
+    if get_settings().auth_mode == "access":
+        # Access デプロイではパスワードログインを作らない（フロントは /auth/config で分岐する）
+        raise AppError(
+            AUTH_MODE_ACCESS_CODE,
+            "このデプロイでは Cloudflare Access を使います（パスワードログインはありません）。",
+            status_code=403,
+        )
     now = utc_now()
     outcome: _LoginOutcome | None = None
     failure: AppError | None = None
@@ -328,3 +345,111 @@ async def read_csrf_token(
     _set_csrf_cookie(response, csrf_token)
     response.headers["Cache-Control"] = CACHE_CONTROL_NO_STORE
     return CsrfTokenResponse(csrf_token=csrf_token, expires_at=expires_at)
+
+
+@router.get(
+    "/config",
+    response_model=AuthConfigResponse,
+    summary="認証方式の公開（local / access）",
+)
+async def read_auth_config(response: Response) -> AuthConfigResponse:
+    """ログイン前から呼べる認証方式の公開設定（デプロイ計画書 §6.0 追記。秘密値は無し）。"""
+    settings = get_settings()
+    response.headers["Cache-Control"] = CACHE_CONTROL_NO_STORE
+    return AuthConfigResponse(
+        auth_mode=settings.auth_mode,
+        access_team_domain=settings.access_team_domain or None,
+    )
+
+
+@router.post(
+    "/access",
+    response_model=LoginResponse,
+    summary="Access bootstrap（JWT 検証 → アプリセッション発行）",
+    responses={
+        401: {"description": "Access JWT が不正・未提供"},
+        403: {"description": "ローカルモード / 未登録メール（ACCESS_USER_NOT_PROVISIONED）"},
+        503: {"description": "JWKS 取得不可（ACCESS_UNAVAILABLE）"},
+    },
+)
+async def access_bootstrap(request: Request, response: Response) -> LoginResponse:
+    """`Cf-Access-Jwt-Assertion` を検証し、メール対応付けでセッションと CSRF を発行する（§8.2）。
+
+    監査にはメール・トークン値を載せない。対応付けまで `user_code` は `n/a` とする。成功時の
+    応答はログインと同一形（`LoginResponse`）で、フロントはこれを bootstrap 応答として扱う。
+    """
+    settings = get_settings()
+    if settings.auth_mode != "access":
+        raise AppError(
+            AUTH_MODE_ACCESS_CODE,
+            "Access 認証はこのデプロイで有効ではありません。",
+            status_code=403,
+        )
+    identity = await authenticate_access_request(request)  # 401/503 は deps 側で写す
+
+    now = utc_now()
+    outcome: _LoginOutcome | None = None
+    audit: _AuthAudit | None = None
+
+    async with session_scope() as db:
+        user = await db.scalar(
+            select(User).where(func.lower(User.email) == identity.email_normal)
+        )
+        if user is None or not user.is_active:
+            # メールは PII なのでスナップショットに置かない（対応付け失敗だけを記録する）
+            audit = _AuthAudit(
+                event_code=AUDIT_EVENT_AUTH_LOGIN_FAILED,
+                actor_user_id=None,
+                output={"method": "access", "reason": "not_provisioned", "outcome": "failure"},
+            )
+        else:
+            policy = resolve_session_policy(settings)
+            session_id, session_row = await create_session(
+                db,
+                user_id=user.id,
+                ip=request.client.host if request.client else None,
+                user_agent=request.headers.get("user-agent"),
+                now=now,
+                ttl_hours=policy.absolute_hours,
+            )
+            csrf_token, _csrf_expires_at = await issue_csrf_token(db, user_id=user.id, now=now)
+            outcome = _LoginOutcome(
+                signed_session_id=sign_session_id(session_id),
+                csrf_token=csrf_token,
+                body=LoginResponse(
+                    user=UserSummary(
+                        user_code=user.user_code,
+                        display_name=user.display_name,
+                        department=user.department,
+                        role_code=RoleCode(user.role_code).value,
+                    ),
+                    csrf_token=csrf_token,
+                    session_expires_at=session_row.expires_at,
+                ),
+            )
+            audit = _AuthAudit(
+                event_code=AUDIT_EVENT_AUTH_LOGIN,
+                actor_user_id=int(user.id),
+                output={
+                    "method": "access",
+                    "outcome": "success",
+                    "session_expires_at": session_row.expires_at.isoformat(),
+                },
+            )
+
+    if audit is not None:
+        await _record_auth_audit(request=request, audit=audit, user_code="n/a")
+
+    if outcome is None:
+        logger.info("auth.access", outcome="not_provisioned")
+        raise AppError(
+            ACCESS_USER_NOT_PROVISIONED_CODE,
+            "このメールアドレスはアプリに登録されていません。管理者にご確認ください。",
+            status_code=403,
+        )
+
+    _set_session_cookie(response, outcome.signed_session_id)
+    _set_csrf_cookie(response, outcome.csrf_token)
+    response.headers["Cache-Control"] = CACHE_CONTROL_NO_STORE
+    logger.info("auth.access", outcome="success", trace_id=getattr(request.state, "trace_id", None))
+    return outcome.body

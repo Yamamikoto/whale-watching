@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
+import secrets
 import sys
 import uuid
 from collections.abc import Sequence
@@ -45,6 +47,7 @@ from app.constants import (
     LlmMode,
     PipelineRunKind,
     PipelineRunStatus,
+    RoleCode,
 )
 from app.db.migrate import run_startup_migrations
 from app.db.models import (
@@ -162,13 +165,92 @@ async def seed_users(password: str | None = None) -> int:
     if not missing:
         return 0
 
-    # ハッシュ化は DB トランザクションの外で行う（Argon2id は意図的に遅い）
-    prepared = [{**row, "password_hash": hash_password(plain)} for row in missing]
+    # ハッシュ化は DB トランザクションの外で行う（Argon2id は意図的に遅い）。
+    # メールを持つ行は lowercase に正規化して入れる（デプロイ計画書 §7.4。
+    # users.json のデモユーザーはメールを持たないため挙動は不変）
+    prepared = []
+    for row in missing:
+        item = dict(row)
+        email_raw = item.get("email")
+        if isinstance(email_raw, str):
+            item["email"] = _normalize_email(email_raw)
+        item["password_hash"] = hash_password(plain)
+        prepared.append(item)
 
     async with session_scope() as session:
         for row in prepared:
             session.add(User(**row))
     return len(prepared)
+
+
+def _normalize_email(value: str) -> str:
+    """メールを lowercase に正規化する（§7.4 / §8.2 の対応付け規則。値自体は引かない）。"""
+    return value.strip().lower()
+
+
+async def seed_access_users() -> int:
+    """`ACCESS_USERS_FILE` のユーザーを `users` に冪投入れする（§9 C2 / 計画書 §8.2）。
+
+    ファイルは Git 管理外（既定は `backend/access_users.local.json`。`settings.access_users_file`
+    に配置）。書式は JSON の配列で必須が `email` / `role_code`、任意が `user_code` /
+    `display_name` / `department` / `job_title` / `is_active`。パスワードハッシュは
+    **どの入力とも結び付かないランな平文**から作り access 側では認証に使わない
+    （= §9 C2 の「未使用ハッシュで作成」）。
+
+    突合は正規化（lowercase）メールで行い 2 回目は 0 件。**ファイル不在は何も入れず 0 を返す**
+    （local 開発では access ユーナーを作らない）。メールは PII なのでログ・エラーに値を
+    載せず、行番号だけを伝える。
+    """
+    settings = get_settings()
+    path = Path(settings.access_users_file)
+    if not path.is_file():
+        # 正常な no-op（local 開発では配置されない）。CLI の stdout は JSON のみの契約のため
+        # ここでは何も出さない（docstring に契約を書いておく。§2.4 の手順どおりの配置で有効化）
+        return 0
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(rows, list):
+        raise ValueError("ACCESS_USERS_FILE のファイルは配列でなければなりません")
+
+    allowed_roles = {item.value for item in RoleCode}
+    inserted = 0
+    async with session_scope() as session:
+        existing = {
+            _normalize_email(str(email))
+            for email in (
+                await session.scalars(select(User.email).where(User.email.is_not(None)))
+            ).all()
+        }
+        for index, raw in enumerate(rows, start=1):
+            if not isinstance(raw, dict):
+                raise ValueError(f"ACCESS_USERS_FILE の行 {index} はオブジェクトではありません")
+            email_raw = raw.get("email")
+            role_code = str(raw.get("role_code") or "")
+            if not isinstance(email_raw, str) or "@" not in email_raw:
+                raise ValueError(f"ACCESS_USERS_FILE の行 {index} に有効な email がありません")
+            if role_code not in allowed_roles:
+                raise ValueError(f"ACCESS_USERS_FILE の行 {index} は role_code が不正です")
+            email = _normalize_email(email_raw)
+            if email in existing:
+                continue
+            user_code = str(
+                raw.get("user_code")
+                or f"ACC-{hashlib.sha256(email.encode('utf-8')).hexdigest()[:12]}"
+            )
+            session.add(
+                User(
+                    user_code=user_code,
+                    display_name=str(raw.get("display_name") or email.split("@", 1)[0]),
+                    department=str(raw.get("department") or "n/a"),
+                    role_code=role_code,
+                    job_title=(None if raw.get("job_title") is None else str(raw["job_title"])),
+                    email=email,
+                    password_hash=hash_password(secrets.token_urlsafe(16)),
+                    is_active=bool(raw.get("is_active", True)),
+                )
+            )
+            existing.add(email)
+            inserted += 1
+    return inserted
 
 
 def chunk_document_text(text: str, *, max_chars: int = RAG_SEED_CHUNK_MAX_CHARS) -> list[str]:
@@ -669,16 +751,21 @@ async def run_demo30_seed() -> dict[str, int]:
         await dispose_engine()
 
 
-async def run_reference_seed() -> tuple[int, int, int, int, int, int, int]:
-    """参照シードを順序どおり実行する（件数は呼び出し順のタプルで返す）。"""
+async def run_reference_seed() -> tuple[int, int, int, int, int, int, int, int]:
+    """参照シードを順序どおり実行する（件数は呼び出し順のタプルで返す）。
+
+    `seed_access_users` はファイル不在なら 0 件の no-op（local 開発では無変化。
+    `ACCESS_USERS_FILE` を置いたときだけ件数が伸びる）。
+    """
     await run_startup_migrations()
     try:
         configs = await seed_system_configs()
         accounts = await seed_account_codes()
         limits = await seed_role_limits()
         users = await seed_users()
+        access_users = await seed_access_users()
         documents, journals, chunks = await seed_knowledge()
-        return configs, users, accounts, limits, documents, journals, chunks
+        return configs, users, access_users, accounts, limits, documents, journals, chunks
     finally:
         await dispose_engine()
 
@@ -724,6 +811,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     (
         inserted_configs,
         inserted_users,
+        inserted_access_users,
         inserted_accounts,
         inserted_limits,
         inserted_documents,
@@ -736,6 +824,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "dataset": REFERENCE_DATASET,
                 "inserted_system_configs": inserted_configs,
                 "inserted_users": inserted_users,
+                "inserted_access_users": inserted_access_users,
                 "inserted_account_codes": inserted_accounts,
                 "inserted_role_limits": inserted_limits,
                 "inserted_policy_documents": inserted_documents,

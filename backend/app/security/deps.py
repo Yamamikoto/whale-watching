@@ -18,15 +18,29 @@ from typing import Annotated, Final
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.constants import CSRF_COOKIE_NAME, CSRF_HEADER_NAME, SESSION_COOKIE_NAME, RoleCode
+from app.config import get_settings
+from app.constants import (
+    CF_ACCESS_JWT_HEADER,
+    CSRF_COOKIE_NAME,
+    CSRF_HEADER_NAME,
+    SESSION_COOKIE_NAME,
+    RoleCode,
+)
 from app.db.session import get_session
 from app.errors import AppError
+from app.security import access_jwt
+from app.security.access_jwt import AccessIdentity
 from app.security.csrf import validate_csrf_token
 from app.security.session_store import find_active_session
 
 SOD_VIOLATION_CODE: Final[str] = "SoD_RULE_VIOLATION"
 FORBIDDEN_ROLE_CODE: Final[str] = "FORBIDDEN_ROLE"
 CSRF_INVALID_CODE: Final[str] = "CSRF_TOKEN_INVALID"
+
+# Cloudflare Access 系のエラーコード（§6.0 追記。§14.3 の v2.3 メモと同じ名前）
+AUTH_MODE_ACCESS_CODE: Final[str] = "AUTH_MODE_ACCESS"
+ACCESS_USER_NOT_PROVISIONED_CODE: Final[str] = "ACCESS_USER_NOT_PROVISIONED"
+ACCESS_UNAVAILABLE_CODE: Final[str] = "ACCESS_UNAVAILABLE"
 
 
 @dataclass(frozen=True)
@@ -85,26 +99,82 @@ def permissions_for_role(role_code: RoleCode) -> dict[str, bool]:
     }
 
 
+async def authenticate_access_request(request: Request) -> AccessIdentity:
+    """`Cf-Access-Jwt-Assertion` を検証して Access アイデンティティを返す（§8.2）。
+
+ - 未取得・不正は 401 `AUTH_REQUIRED`（列挙の手掛かりを出さない）。
+ - JWKS 取得の通信エラーは 503 `ACCESS_UNAVAILABLE`（Front は自動リトライの手掛かりにする）。
+
+ `/auth/access`（bootstrap）と `get_current_user`（毎リクエスト）の**単一の入口**とする。
+ """
+    token = request.headers.get(CF_ACCESS_JWT_HEADER)
+    if not token:
+        raise AppError(
+            "AUTH_REQUIRED",
+            "Cloudflare Access の認証情報が必要です。画面を再読み込みしてください。",
+            status_code=401,
+        )
+    try:
+        return await access_jwt.verify_access_jwt(token)
+    except access_jwt.AccessJwtError as exc:
+        if exc.code == access_jwt.CODE_UNAVAILABLE:
+            raise AppError(
+                ACCESS_UNAVAILABLE_CODE,
+                "認証サービスの応答が遅れています。少しおいて再試行してください。",
+                status_code=503,
+                retryable=True,
+            ) from exc
+        raise AppError(
+            "AUTH_REQUIRED",
+            "Cloudflare Access の認証を検出できませんでした。画面を再読み込みしてください。",
+            status_code=401,
+        ) from exc
+
+
+def _unauthenticated() -> AppError:
+    return AppError(
+        "AUTH_REQUIRED",
+        "ログインが必要です。",
+        status_code=401,
+    )
+
+
+def _session_expired() -> AppError:
+    # 署名不正・期限切れ・失効・ユーザー無効はすべて同じ 401（列挙の手掛かりを出さない）
+    return AppError(
+        "SESSION_EXPIRED",
+        "セッションの有効期限が切れました。もう一度ログインしてください。",
+        status_code=401,
+    )
+
+
 async def get_current_user(
     request: Request, db: Annotated[AsyncSession, Depends(get_session)]
 ) -> CurrentUser:
-    """署名付きセッション Cookie から現在のユーザーを解決する（未ログイン・失効は 401）。"""
+    """現在のユーザーを解決する（未ログイン・失効は 401）。
+
+    - local モード: 署名付きセッション Cookie のみ（現状の正そのまま）。
+    - access モード: **毎回 Access JWT を検証**し、セッションのユーザーとメールが一致する
+      ことまで見る（§8.3 / §14.2 Q7。アプリセッションは 30 分スライド/12 時間絶対＝C3 で実装）。
+    """
+    settings = get_settings()
     cookie_value = request.cookies.get(SESSION_COOKIE_NAME)
+    if settings.auth_mode == "access":
+        identity = await authenticate_access_request(request)
     if not cookie_value:
-        raise AppError(
-            "AUTH_REQUIRED",
-            "ログインが必要です。",
-            status_code=401,
-        )
+        raise _unauthenticated()
     found = await find_active_session(db, cookie_value)
     if found is None:
-        # 署名不正・期限切れ・失効・ユーザー無効はすべて同じ 401（列挙の手掛かりを出さない）
-        raise AppError(
-            "SESSION_EXPIRED",
-            "セッションの有効期限が切れました。もう一度ログインしてください。",
-            status_code=401,
-        )
+        raise _session_expired()
     session, user = found
+    if settings.auth_mode == "access":
+        # セッション行と JWT の主体が違うならその Cookie は使わない（取り違え・移譲の拒否）
+        if (user.email or "").strip().lower() != identity.email_normal:
+            raise AppError(
+                "AUTH_REQUIRED",
+                "ログインしているユーザーが変更されました。再度認証してください。",
+                status_code=401,
+            )
     return CurrentUser(
         user_id=user.id,
         user_code=user.user_code,
