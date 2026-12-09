@@ -242,9 +242,21 @@ cd backend
 | `[DEP0060] util._extend` の警告 | Next.js 14 内蔵の `http-proxy`（`/api/v1` の rewrite）由来。**動作に影響なし**。消す場合は起動前に `$env:NODE_OPTIONS="--disable-warning=DEP0060"` |
 | `Cross origin request detected` の警告 | `/_next/*` への開発リクエスト。`next.config.mjs` の `allowedDevOrigins: ["127.0.0.1"]` で解消済み。**LAN の IP で開く場合は、その IP を配列に追加**（未許可のオリジンは 403 になる） |
 
+## デプロイ（Cloudflare）— 計画中
+
+実行契約は `deploy/CLOUDFLARE_DEPLOY_PLAN.md`（v1.1・§14 の Q&A と W4 承認まで完了。進捗は同書 §18 のチェックリスト）。
+
+- 構成（予定）: Cloudflare Containers（FastAPI + Next.js を 1 コンテナ）+ Neon PostgreSQL + R2（原本）+ Cloudflare Access（One-time PIN）+ Worker はルーティングのみ。**D1 / Hyperdrive / Pages は不採用**
+- 認証（予定）: Access OTP（アプリ/グローバルセッション 1 週間）+ アプリセッション 30 分無操作スライド / 12 時間絶対
+- ホスト名はデプロイ計画書 §14.2 Q1 の記録どおり（設定値のみに焼く。Cloudflare へのドメイン追加と可用性の確認は C9）
+- 秘密値: ローカルは `backend/.env`、Cloudflare 側は Worker Secrets に置く（リポジトリに値を書かない）
+- **現状のコードはこの計画の影響を一切受けていない**（C2 以降で実装予定。ローカルの起動・デモ手順は不変）
+- ここに起動手順・運用を書くのは C12（実装完了時）。運用手順の正は `implementation_plan.md` §2.4 のまま
+
 ## 参照
 
 - `implementation_plan.md` — 設計・機能仕様の正（**編集しない**）
+- `deploy/CLOUDFLARE_DEPLOY_PLAN.md` — Cloudflare デプロイの実行契約（v1.1・C1 完了）
 - `AGENTS.md` / `.agents/README.md` — 実装・レビュー・セキュリティのルール
 - `work_log.md` — 作業履歴・検証結果
 - `HUMANS.md` — 人間側の進め方・レビュー観点
