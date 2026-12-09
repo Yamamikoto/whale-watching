@@ -363,7 +363,7 @@ Cloudflare Edge
 - `AppShell.logout` に CSRF を付与し、Access logout へ遷移。
 - **受入**: セッション方式の設定テスト（スライドする／絶対上限 12h を超えない／Cookie 属性）、CSRF、logout、`/auth/config` のテストが通る。
   - 追加契約（2026-12-09 受領。C3 範囲）: `/auth/config` に `session_ttl_hours` / `access_logout_url` を追記（F3。既存キー `auth_mode` / `access_team_domain` は不変）、`SESSION_*` の上書きは access モードのときだけ有効（§8.3 原文どおり=F7）。
-- → **充足（2026-12-09：セッション方式の設定テスト unit 10 + API 5、CSRF・logout・`/auth/config` 含む全スイート 851 パス（既存 836 + 新規 15・回帰なし）。ruff は既存 E501 6 件のみ（新規 0・報告のみ方針）、mypy Success、frontend は typecheck/lint とも exit 0。Alembic は新リビジョン不作成のため該当なし。E2E・両モードログイン実受入・`npm run build` は C4/C10 として未実施）。GLM 外部レビュー（読み取り専用・`preview/GLM-5.3-Flash`）は verdict=pass（受入をコードとテストの両面で充足）。findings medium 1・low 4 を全件クロスチェックして work_log 2026-12-09「GLM レビュー受領記録」に記録（C3-F1=logout の 403 再試行欠落のみ利用者判断待ち。F2〜F5 は low・非ブロッキング）**
+- → **充足（2026-12-09：セッション方式の設定テスト unit 10 + API 5、CSRF・logout・`/auth/config` 含む全スイート 851 パス（既存 836 + 新規 15・回帰なし）。ruff は既存 E501 6 件のみ（新規 0・報告のみ方針）、mypy Success、frontend は typecheck/lint とも exit 0。Alembic は新リビジョン不作成のため該当なし。E2E・両モードログイン実受入・`npm run build` は C4/C10 として未実施）。GLM 外部レビュー（読み取り専用・`preview/GLM-5.3-Flash`）は verdict=pass（受入をコードとテストの両面で充足）。findings medium 1・low 4 を全件クロスチェックして work_log 2026-12-09「GLM レビュー受領記録」に記録（C3-F1=logout の 403 再試行欠落は**利用者判断「C4 へ織り込む」を 2026-12-09 に受領し、下記 C4 の AppShell 行へ吸収**。F2〜F5 は low・非ブロッキングとして記録のみ）**
 - **依存**: C2。
 
 ### C4. フロントエンド
@@ -372,7 +372,7 @@ Cloudflare Edge
 | :--- | :--- |
 | `frontend/src/lib/api.ts` | `X-Requested-With`、401 時の bootstrap 1 回再試行、403 の `/forbidden` 誘導 |
 | `frontend/src/components/LoginForm.tsx` | `auth_mode` 分岐。access は OTP 済み前提の続行画面 |
-| `frontend/src/components/AppShell.tsx` | 401 時の bootstrap、CSRF 付き logout、Access logout |
+| `frontend/src/components/AppShell.tsx` | 401 時の bootstrap、CSRF 付き logout、Access logout（受領済み C3-F1 を内包: 403 `CSRF_TOKEN_INVALID` 時のトークン再取得→1 回再試行を logout にも実装。`/audit` ページの CSRF 直接取得を api.ts 共通経路へ寄せる） |
 | `frontend/src/app/forbidden/page.tsx` | 未登録メールの文言 |
 | `frontend/src/middleware.ts`（新規） | nonce CSP |
 | `frontend/next.config.mjs` | `output: "standalone"`。開発 rewrite は維持 |
@@ -685,7 +685,7 @@ npx wrangler deploy --dry-run
 - [x] **C0**: 本書 `deploy/CLOUDFLARE_DEPLOY_PLAN.md` を作成（2026-12-07）
 - [x] **C1**: §14 の質問・回答確定、W4 承認、ドキュメント骨子（2026-12-07 実施。回答は §14.2、方針と v2.3 章立てメモは §14.3、README デプロイ節と work_log 追記済み）
 - [x] **C2**: Access JWT / email / bootstrap（2026-12-08 実施。受入充足は §9 C2 の記録と work_log「t22-c2-続行」。C3 以降には未着手）
-- [x] **C3**: アプリセッション方式（無操作 30 分 / 絶対 12 時間）/ CSRF / ログアウト（2026-12-09 実施。受入充足と GLM レビュー受領は §9 C3 の記録と work_log 2026-12-09 参照。残指摘の利用者判断待ちあり。C4 以降には未着手）
+- [x] **C3**: アプリセッション方式（無操作 30 分 / 絶対 12 時間）/ CSRF / ログアウト（2026-12-09 実施。受入充足と GLM レビュー verdict=pass 受領は §9 C3 の記録と work_log 2026-12-09 参照。medium 指摘 C3-F1 は C4 への織り込みで判断確定。low 4 は記録のみ。C4 以降には未着手）
 - [ ] **C4**: フロントエンド
 - [ ] **C5**: Neon PostgreSQL 両方言
 - [ ] **C6**: R2 storage
