@@ -63,6 +63,9 @@ ACCESS_SESSION_ABSOLUTE_HOURS: int = 12
 # （当初値 `/.well-known/cf-access-jwks/v1` は公式・計画書のいずれにも実在未確認のため訂正）
 CF_ACCESS_JWT_HEADER: str = "Cf-Access-Jwt-Assertion"
 CF_ACCESS_JWKS_PATH: str = "/cdn-cgi/access/certs"
+# §8.1 のログアウト（`<アプリOrigin>/cdn-cgi/access/logout?returnTo=/login` への全遷移）。
+# `/auth/config` の `access_logout_url` 生成で使う（§8.4・C3）
+CF_ACCESS_LOGOUT_PATH: str = "/cdn-cgi/access/logout"
 CF_ACCESS_JWKS_CACHE_TTL_SECONDS: int = 3600
 # exp/nbf の許容スキレ（時計ずれ対策。JWKS 署名検証は PyJWT の leeway に渡す）
 CF_ACCESS_CLOCK_SKEW_SECONDS: int = 60

@@ -2,8 +2,14 @@
 
 - ブラウザには**ランダムな `session_id` を署名付き Cookie**（`SESSION_SECRET_KEY` の
   HMAC-SHA256）で発行する。DB には `session_id` の **SHA-256 だけ**を保存する（平文を保存しない）。
-- 有効期限は発行から 8 時間で固定（スライド延長しない）。
+- 有効期限はモード別（デプロイ計画書 §8.3・C3。方針の判定は
+  `security/session_policy.py` が只一箇所）。
+  - local（dev・test）: 発行から 8 時間固定（スライドなし。`session_expires_at()` が正）。
+  - access: 実効期限 = `min(now + 無操作, created + 絶対)`。アクティブなリクエストのたびに
+    `slide_session_expiry()` へ動かし、絶対上限（12 時間）は超えて伸びない。
 - ログアウトは `revoked_at` を立てる（物理削除しない）。ユーザー無効化時は一括失効させる。
+- 期限切れ行の掃除は `purge_expired_sessions()`（§8.3: bootstrap 時に実行。
+  `idx_sessions_expires_at` を使う）。
 """
 
 from __future__ import annotations
@@ -14,7 +20,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -72,18 +78,22 @@ async def create_session(
     user_agent: str | None = None,
     now: datetime | None = None,
     ttl_hours: int | None = None,
+    expires_at: datetime | None = None,
 ) -> tuple[str, Session]:
     """新しいセッション行を作り、`(署名前の session_id, Session)` を返す（commit は呼び出し側）。
 
-    `ttl_hours` を渡すとその絶対時間で切る（access モードの 12 時間など。
-    省略時は現状どおり 8 時間を使う）。
+    `expires_at` を渡すのが access モードの正（`session_policy.effective_expiry` で算出した
+    実効期限。§8.3・C3）。`ttl_hours` は後方互換の絶対時間指定で、どちらも無い場合は
+    現状どおり 8 時間を使う（local のデフォルト）。
     """
     issued_at = now or utc_now()
     session_id = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
-    if ttl_hours is None:
-        expires_at = session_expires_at(issued_at)
-    else:
-        expires_at = issued_at + timedelta(hours=ttl_hours)
+    if expires_at is None:
+        expires_at = (
+            session_expires_at(issued_at)
+            if ttl_hours is None
+            else issued_at + timedelta(hours=ttl_hours)
+        )
     row = Session(
         session_id_hash=hash_session_id(session_id),
         user_id=user_id,
@@ -119,6 +129,35 @@ async def find_active_session(
     if not user.is_active:
         return None
     return session, user
+
+
+async def slide_session_expiry(
+    db: AsyncSession, session_id_hash: str, *, new_expiry: datetime
+) -> int:
+    """access モードのスライド（§8.3「アクティブなリクエストで期限を延ばす」。C3）。
+
+    呼び出し側が `session_policy.effective_expiry` で算出した**実効期限へ設定し直す**。
+    無操作タイマを現在時刻ぶん進めるため、直近の期限より**短くなることもあれば伸びることもある**
+    （どちらも実効値への一致であって、絶対上限 `created + 絶対時間` は式側で超えない）。
+    戻り値は更新件数（同一セッションへの並行リクエストでは最終書き込みが実効になる）。
+    """
+    result = await db.execute(
+        update(Session)
+        .where(Session.session_id_hash == session_id_hash)
+        .values(expires_at=new_expiry)
+    )
+    return int(cast(CursorResult[Any], result).rowcount or 0)
+
+
+async def purge_expired_sessions(db: AsyncSession, *, now: datetime | None = None) -> int:
+    """期限切れセッション行をハード削除する（§8.3「期限切れセッションの掃除」）。C3）。
+
+    実行箇所は `/auth/access`（bootstrap）の 1 経路のみ。`idx_sessions_expires_at`（0010）で
+    走査する。`sessions` を外部キーで参照するテーブルは無いため削除は安全。
+    戻り値は削除件数。
+    """
+    result = await db.execute(delete(Session).where(Session.expires_at <= (now or utc_now())))
+    return int(cast(CursorResult[Any], result).rowcount or 0)
 
 
 async def revoke_session(

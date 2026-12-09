@@ -25,15 +25,21 @@ class LoginRequest(BaseModel):
 
 
 class AuthConfigResponse(BaseModel):
-    """`GET /auth/config` の応答（デプロイ計画書 §6.0 追記・認証方式の公開）。
+    """`GET /auth/config` の応答（デプロイ計画書 §8.2 表・認証方式の公開）。
 
     秘密値は返さない。フロントは `auth_mode` でログイン導線（Access か自前画面か）を分ける。
+    C3 で追加（F3。既存フィールドは不変で拡張のみ）:
+    - `session_ttl_hours`: アプリセッションの**絶対時間**（方針の値。local=8 / access=12。§8.3）
+    - `access_logout_url`: access モードで `ACCESS_APP_ORIGIN` が設定されているときだけ生成する
+      ログアウト URL（§8.1・§8.4。それ以外は `null`）
     """
 
     model_config = ConfigDict(extra="forbid")
 
     auth_mode: Literal["local", "access"]
     access_team_domain: str | None = None
+    session_ttl_hours: int
+    access_logout_url: str | None = None
 
 
 class UserSummary(BaseModel):

@@ -3,6 +3,8 @@
 - 書き込み API（POST / PUT / DELETE）は `X-CSRF-Token` ヘッダを必須とし、
   **非 HttpOnly の `csrf_token` Cookie とヘッダの一致**を検証する（JS メモリ保持にしない）。
 - 発行したトークンは `csrf_tokens` に **SHA-256 のみ**保存し、ユーザー・有効期限に紐づける。
+- 有効期限は呼び出し側（auth API）がセッション方針から計算した絶対時刻を採用する（§8.3・C3。
+  local=8 時間 / access=12 時間。いずれも**スライドしない**＝CSRF は絶対時間に揃える）。
 - 不一致・欠落・期限切れはすべて「無効」= 呼び出し側が 403 にする。
 """
 
@@ -12,18 +14,15 @@ import hashlib
 import hmac
 import secrets
 from datetime import datetime
-from typing import Any, Final, cast
+from typing import Any, cast
 
 from sqlalchemy import delete, select
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.constants import CSRF_TOKEN_BYTES, SESSION_TTL_HOURS
+from app.constants import CSRF_TOKEN_BYTES
 from app.db.models import CsrfToken
-from app.security.session_store import session_expires_at, utc_now
-
-# Cookie の Max-Age はセッションと同じ 8 時間（設計書 §5.8）
-CSRF_TOKEN_TTL_HOURS: Final[int] = SESSION_TTL_HOURS
+from app.security.session_store import utc_now
 
 
 def hash_csrf_token(token: str) -> str:
@@ -32,11 +31,14 @@ def hash_csrf_token(token: str) -> str:
 
 
 async def issue_csrf_token(
-    db: AsyncSession, *, user_id: int, now: datetime | None = None
+    db: AsyncSession, *, user_id: int, expires_at: datetime, now: datetime | None = None
 ) -> tuple[str, datetime]:
-    """新しい CSRF トークンを発行し、`(生トークン, 有効期限)` を返す（commit は呼び出し側）。"""
+    """新しい CSRF トークンを発行し、`(生トークン, 有効期限)` を返す（commit は呼び出し側）。
+
+    `expires_at` は呼び出し側が `session_policy.absolute_expiry()` で計算した値を渡す
+    （アプリセッションの絶対時間に揃える。§8.3・C3。CSRF はスライドさせない）。
+    """
     current = now or utc_now()
-    expires_at = session_expires_at(current)
     await db.execute(delete(CsrfToken).where(CsrfToken.expires_at <= current))
     token = secrets.token_urlsafe(CSRF_TOKEN_BYTES)
     db.add(

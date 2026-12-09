@@ -47,8 +47,8 @@ class Settings(BaseSettings):
     # Access ユーザー対応付けファイル（Git 管理外。`backend/access_users.local.json` 配置）
     access_users_file: str = str(BACKEND_DIR / "access_users.local.json")
 
-    # セッション方針の上書き（未設定なら `AUTH_MODE` ごとの既定を使う）。
-    # local の既定は現状どおり 8 時間固定、access の既定は 30 分スライド / 12 時間絶対
+    # セッション方針の上書き。有効になるのは **`AUTH_MODE=access` のときだけ**（§8.3。local は
+    # 無視されて常に 8 時間固定＝現状のまま。非正値も既定に寄せる。解像は session_policy が正）
     session_inactivity_minutes: int | None = None
     session_absolute_hours: int | None = None
 

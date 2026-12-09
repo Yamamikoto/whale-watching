@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Annotated, Final
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -26,12 +26,14 @@ from app.constants import (
     SESSION_COOKIE_NAME,
     RoleCode,
 )
-from app.db.session import get_session
+from app.db.session import get_session, session_scope
 from app.errors import AppError
 from app.security import access_jwt
 from app.security.access_jwt import AccessIdentity
 from app.security.csrf import validate_csrf_token
-from app.security.session_store import find_active_session
+from app.security.session_cookie import set_session_cookie
+from app.security.session_policy import resolve_session_policy
+from app.security.session_store import find_active_session, slide_session_expiry, utc_now
 
 SOD_VIOLATION_CODE: Final[str] = "SoD_RULE_VIOLATION"
 FORBIDDEN_ROLE_CODE: Final[str] = "FORBIDDEN_ROLE"
@@ -149,13 +151,17 @@ def _session_expired() -> AppError:
 
 
 async def get_current_user(
-    request: Request, db: Annotated[AsyncSession, Depends(get_session)]
+    request: Request,
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_session)],
 ) -> CurrentUser:
     """現在のユーザーを解決する（未ログイン・失効は 401）。
 
     - local モード: 署名付きセッション Cookie のみ（現状の正そのまま）。
     - access モード: **毎回 Access JWT を検証**し、セッションのユーザーとメールが一致する
-      ことまで見る（§8.3 / §14.2 Q7。アプリセッションは 30 分スライド/12 時間絶対＝C3 で実装）。
+      ことまで見る（§8.3 / §14.2 Q7）。加えて C3 実装済み：アクティブなリクエストのたびに
+      実効期限（`min(now + 無操作 30 分, created + 絶対 12 時間）`）へスライドし、
+      Cookie も同じ残余ぶんの `Max-Age` で再設定する（§8.3。local はこの節を通らない）。
     """
     settings = get_settings()
     cookie_value = request.cookies.get(SESSION_COOKIE_NAME)
@@ -175,6 +181,24 @@ async def get_current_user(
                 "ログインしているユーザーが変更されました。再度認証してください。",
                 status_code=401,
             )
+        # §8.3 の無操作タイマ（C3）。アクティブ毎に実効期限へ設定し直すことで
+        # 「30 分の無操作はスライド」「12 時間の絶対上限は超えて伸びない」を 1 式のまま実現する。
+        # 読み取り用セッション（get_session）とは別に、書き込み専用の短いトランザクションで
+        # 伸ばす（`.agents/08` の書き込みは session_scope の慣習どおり）。
+        # 同一セッションへの並行リクエストは、いずれの順序で来ても同じ式による「その時点の実効値」で
+        # 決定する（＝最後の書き込みが直近の活動ぶんになり、破棄されない）。
+        policy = resolve_session_policy(settings)
+        now = utc_now()
+        new_expiry = policy.effective_expiry(created_at=session.created_at, now=now)
+        async with session_scope() as write_db:
+            await slide_session_expiry(write_db, session.session_id_hash, new_expiry=new_expiry)
+        set_session_cookie(
+            response,
+            cookie_value,
+            max_age_seconds=policy.remaining_cookie_seconds(
+                created_at=session.created_at, now=now
+            ),
+        )
     return CurrentUser(
         user_id=user.id,
         user_code=user.user_code,

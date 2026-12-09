@@ -7,7 +7,8 @@
 - `POST /auth/logout`: `sessions.revoked_at` を立てる（CSRF 検証つき＝書き込み API）。
 - `GET /auth/me`: 自分・ロール・権限・氏名。
 - `GET /auth/csrf-token`: 二重送信トークンの再発行（非 HttpOnly Cookie と本文の両方に返す）。
-- `GET /auth/config`: 認証方式の公開（デプロイ計画書 §6.0 追記。秘密値は返さない）。
+- `GET /auth/config`: 認証方式の公開（§8.2 表。`auth_mode` に加え、セッション絶対時間の
+  `session_ttl_hours` と `access_logout_url` も返す＝F3・C3。秘密値は返さない）。
 - `POST /auth/access`: Access JWT を検証し、メール対応付けでアプリセッションを発行する
   （§8.2 の bootstrap。ユーザー未登録は 403 `ACCESS_USER_NOT_PROVISIONED`）。
 
@@ -25,7 +26,7 @@ import structlog
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import func, select
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.constants import (
     AUDIT_EVENT_AUTH_LOCKED,
     AUDIT_EVENT_AUTH_LOGIN,
@@ -33,6 +34,7 @@ from app.constants import (
     AUDIT_EVENT_AUTH_LOGOUT,
     AUTH_ACCESS_RATE_LIMIT_PER_MINUTE,
     CACHE_CONTROL_NO_STORE,
+    CF_ACCESS_LOGOUT_PATH,
     CSRF_COOKIE_NAME,
     LOGIN_LOCK_MINUTES,
     LOGIN_MAX_FAILED_ATTEMPTS,
@@ -67,8 +69,15 @@ from app.security.deps import (
 )
 from app.security.password import dummy_verify, verify_password
 from app.security.ratelimit import anonymous_rate_limit
+from app.security.session_cookie import set_session_cookie
 from app.security.session_policy import resolve_session_policy
-from app.security.session_store import create_session, revoke_session, sign_session_id, utc_now
+from app.security.session_store import (
+    create_session,
+    purge_expired_sessions,
+    revoke_session,
+    sign_session_id,
+    utc_now,
+)
 from app.services import audit_chain
 
 logger = structlog.get_logger(__name__)
@@ -81,11 +90,16 @@ _LOCKED_MESSAGE = "試行回数の上限に達したため、しばらくロッ�
 
 @dataclass(frozen=True)
 class _LoginOutcome:
-    """成功時の Cookie 値と応答本文（`session_scope` の外へ持ち出すため）。"""
+    """成功時の Cookie 値と応答本文（`session_scope` の外へ持ち出すため）。
+
+    `cookie_max_age_seconds` は発効時点の実効期限ぶん（§9 C3「Cookie Max-Age は動的」。
+    local=8 時間 / access=無操作時間ぶん）。値そのものなので本文には載せない。
+    """
 
     signed_session_id: str
     csrf_token: str
     body: LoginResponse
+    cookie_max_age_seconds: int
 
 
 def _user_summary(user: CurrentUser) -> UserSummary:
@@ -97,22 +111,11 @@ def _user_summary(user: CurrentUser) -> UserSummary:
     )
 
 
-def _cookie_max_age() -> int:
-    # 絶対時間は `AUTH_MODE` ごとの方針（session_policy）に集約。local は従来どおり 8 時間
+def _csrf_cookie_max_age() -> int:
+    """CSRF Cookie の Max-Age はアプリセッションの**絶対時間**に揃える（スライドなし。§8.3・C3。
+    絶対時間は `AUTH_MODE` ごとの方針（session_policy）に集約。local は従来どおり 8 時間。
+    """
     return resolve_session_policy().cookie_max_age_seconds
-
-
-def _set_session_cookie(response: Response, signed_session_id: str) -> None:
-    """`HttpOnly / SameSite=Strict / Path=/ / Max-Age=8h`（設計書 §5.8）。"""
-    response.set_cookie(
-        SESSION_COOKIE_NAME,
-        signed_session_id,
-        max_age=_cookie_max_age(),
-        httponly=True,
-        samesite="strict",
-        path=SESSION_COOKIE_PATH,
-        secure=get_settings().app_env == "prod",
-    )
 
 
 def _set_csrf_cookie(response: Response, csrf_token: str) -> None:
@@ -120,7 +123,7 @@ def _set_csrf_cookie(response: Response, csrf_token: str) -> None:
     response.set_cookie(
         CSRF_COOKIE_NAME,
         csrf_token,
-        max_age=_cookie_max_age(),
+        max_age=_csrf_cookie_max_age(),
         httponly=False,
         samesite="strict",
         path=SESSION_COOKIE_PATH,
@@ -229,6 +232,8 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
         else:
             user.failed_login_count = 0
             user.locked_until = None
+            # 方針は 1 箇所（session_policy）。local は 8 時間固定のまま（=従来と同一の値）
+            policy = resolve_session_policy()
             session_id, session_row = await create_session(
                 db,
                 user_id=user.id,
@@ -236,7 +241,9 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
                 user_agent=request.headers.get("user-agent"),
                 now=now,
             )
-            csrf_token, _csrf_expires_at = await issue_csrf_token(db, user_id=user.id, now=now)
+            csrf_token, _csrf_expires_at = await issue_csrf_token(
+                db, user_id=user.id, now=now, expires_at=policy.absolute_expiry(now)
+            )
             outcome = _LoginOutcome(
                 signed_session_id=sign_session_id(session_id),
                 csrf_token=csrf_token,
@@ -249,6 +256,9 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
                     ),
                     csrf_token=csrf_token,
                     session_expires_at=session_row.expires_at,
+                ),
+                cookie_max_age_seconds=policy.remaining_cookie_seconds(
+                    created_at=session_row.created_at, now=now
                 ),
             )
             audit = _AuthAudit(
@@ -272,7 +282,11 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
         raise failure
 
     assert outcome is not None  # 成功時は必ず設定される（失敗時は上の分岐で raise）
-    _set_session_cookie(response, outcome.signed_session_id)
+    set_session_cookie(
+        response,
+        outcome.signed_session_id,
+        max_age_seconds=outcome.cookie_max_age_seconds,
+    )
     _set_csrf_cookie(response, outcome.csrf_token)
     response.headers["Cache-Control"] = CACHE_CONTROL_NO_STORE
     logger.info("auth.login", outcome="success", trace_id=trace_id)
@@ -342,11 +356,28 @@ async def read_csrf_token(
     response: Response, user: Annotated[CurrentUser, Depends(get_current_user)]
 ) -> CsrfTokenResponse:
     """新しい CSRF トークンを発行し、Cookie（非 HttpOnly）と本文の両方に返す。"""
+    # 有効期限はアプリセッションの絶対時間に揃う（スライドしない。§8.3・C3）
+    policy = resolve_session_policy()
+    now = utc_now()
     async with session_scope() as db:
-        csrf_token, expires_at = await issue_csrf_token(db, user_id=user.user_id)
+        csrf_token, expires_at = await issue_csrf_token(
+            db, user_id=user.user_id, now=now, expires_at=policy.absolute_expiry(now)
+        )
     _set_csrf_cookie(response, csrf_token)
     response.headers["Cache-Control"] = CACHE_CONTROL_NO_STORE
     return CsrfTokenResponse(csrf_token=csrf_token, expires_at=expires_at)
+
+
+def _access_logout_url(settings: Settings) -> str | None:
+    """Access logout URL を作る（§8.1・§8.4。`returnTo=/login` を付ける）。
+
+    access モードで `ACCESS_APP_ORIGIN` が設定されているときだけ返す（C3。
+    local や設定無しは `None`＝フロントは従来どおり /login に寄せる）。
+    """
+    if settings.auth_mode != "access" or not settings.access_app_origin:
+        return None
+    origin = settings.access_app_origin.rstrip("/")
+    return f"{origin}{CF_ACCESS_LOGOUT_PATH}?returnTo=/login"
 
 
 @router.get(
@@ -355,12 +386,18 @@ async def read_csrf_token(
     summary="認証方式の公開（local / access）",
 )
 async def read_auth_config(response: Response) -> AuthConfigResponse:
-    """ログイン前から呼べる認証方式の公開設定（デプロイ計画書 §6.0 追記。秘密値は無し）。"""
+    """ログイン前から呼べる認証方式の公開設定（§8.2 表。秘密値は無し。C3 で F3 拡張）。
+
+    `session_ttl_hours` は方針の絶対時間（local=8 / access=12。§8.3 の session_policy が正）、
+    `access_logout_url` は access モード + `ACCESS_APP_ORIGIN` 設定時のみ生成（それ以外は null）。
+    """
     settings = get_settings()
     response.headers["Cache-Control"] = CACHE_CONTROL_NO_STORE
     return AuthConfigResponse(
         auth_mode=settings.auth_mode,
         access_team_domain=settings.access_team_domain or None,
+        session_ttl_hours=resolve_session_policy(settings).absolute_hours,
+        access_logout_url=_access_logout_url(settings),
     )
 
 
@@ -403,6 +440,9 @@ async def access_bootstrap(
     audit: _AuthAudit | None = None
 
     async with session_scope() as db:
+        # §8.3「期限切れセッションの掃除を bootstrap 時に実行」（C3。access のこの経路のみ。
+        # `idx_sessions_expires_at`（0010）で走る。`sessions` を FK 参照するテーブルは無い）
+        await purge_expired_sessions(db, now=now)
         user = await db.scalar(
             select(User).where(func.lower(User.email) == identity.email_normal)
         )
@@ -415,15 +455,19 @@ async def access_bootstrap(
             )
         else:
             policy = resolve_session_policy(settings)
+            # 初期の実効期限もスライドと同じ 1 式で作る（§8.3・C3。発効直後の無操作=30 分で
+            # 切れる。以降の活動で deps（get_current_user）が同じ式で進め、絶対 12 時間で切る）
             session_id, session_row = await create_session(
                 db,
                 user_id=user.id,
                 ip=request.client.host if request.client else None,
                 user_agent=request.headers.get("user-agent"),
                 now=now,
-                ttl_hours=policy.absolute_hours,
+                expires_at=policy.effective_expiry(created_at=now, now=now),
             )
-            csrf_token, _csrf_expires_at = await issue_csrf_token(db, user_id=user.id, now=now)
+            csrf_token, _csrf_expires_at = await issue_csrf_token(
+                db, user_id=user.id, now=now, expires_at=policy.absolute_expiry(now)
+            )
             outcome = _LoginOutcome(
                 signed_session_id=sign_session_id(session_id),
                 csrf_token=csrf_token,
@@ -436,6 +480,9 @@ async def access_bootstrap(
                     ),
                     csrf_token=csrf_token,
                     session_expires_at=session_row.expires_at,
+                ),
+                cookie_max_age_seconds=policy.remaining_cookie_seconds(
+                    created_at=session_row.created_at, now=now
                 ),
             )
             audit = _AuthAudit(
@@ -462,7 +509,11 @@ async def access_bootstrap(
             status_code=403,
         )
 
-    _set_session_cookie(response, outcome.signed_session_id)
+    set_session_cookie(
+        response,
+        outcome.signed_session_id,
+        max_age_seconds=outcome.cookie_max_age_seconds,
+    )
     _set_csrf_cookie(response, outcome.csrf_token)
     response.headers["Cache-Control"] = CACHE_CONTROL_NO_STORE
     logger.info("auth.access", outcome="success", trace_id=getattr(request.state, "trace_id", None))
