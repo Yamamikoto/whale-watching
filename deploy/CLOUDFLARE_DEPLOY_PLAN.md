@@ -350,7 +350,7 @@ Cloudflare Edge
 | `backend/app/security/deps.py` | access モードで JWT を毎回検証し、セッション email と照合 |
 | `backend/app/api/v1/auth.py` | `/auth/config`、`/auth/access` 追加。`/auth/login` を access モードで 403 |
 | `backend/app/schemas/auth.py` | `AuthConfigResponse` 追加（既存応答は不変） |
-| `backend/app/db/models.py` | `User.email`、`pipeline_runs` の `postgresql_where`、PG trigram インデックス |
+| `backend/app/db/models.py` | `User.email`、`pipeline_runs` の `postgresql_where`（trigram index は §7.4 の C5 側。ここには作らない） |
 | `backend/app/db/seed.py` | email/role の投入（`ACCESS_USERS_FILE`、Git 管理外）。access モードでは未使用ハッシュで作成 |
 
 - **受入**: JWT 単体テスト（正常/期限切れ/aud・iss 不一致/type 不一致/email 欠落/未知 kid）と API テスト（bootstrap 200/401/403）が通る。未登録 email は 403、local モードは従来どおり。 → **充足（2026-12-08：単体 19 + API 11 + 全 830 パース。alembic 0010 適用・check 差分ゼロ含む。work_log「t22-c2-続行」参照）**
