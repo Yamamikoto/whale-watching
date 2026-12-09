@@ -4,7 +4,7 @@
 | :--- | :--- |
 | 版数 | **v1.1**（v1.0→v1.1: §14 の Q1〜Q10 回答と W4 承認（2026-12-07）の反映。変更内容は §14.2 と §18 C1 行を参照） |
 | 作成日 | 2026-12-07 |
-| ステータス | **実行（C0・C1 完了、C2 は実装途中で中断）**。C1 で §14 の回答確定・W4 承認済。C2 の残作業（シード対応・テスト作成・検証）は work_log 2026-12-07「t22-c2-中断」の続行リストから再開する。C2 の受入条件を満たすまで C3 へ進まない |
+| ステータス | **実行（C0・C1・C2・C3 完了）**。C2 の受入充足は §9 C2 と work_log「t22-c2-続行」、C3 の受入充足と GLM レビュー受領は §9 C3 と work_log 2026-12-09 を参照（残 findings は work_log の受領記録が正）。次は C4 だが、着手前に利用者の判断を待つ |
 | 対象 | `backend/`（FastAPI）・`frontend/`（Next.js 14）・`data/`（開発 SQLite） |
 | 設計の正（SSoT） | `implementation_plan.md`（v2.2。実装時に v2.3 へ更新予定） |
 | 実行主体 | 別タスク画面の AI エージェント / 人間 |
@@ -362,6 +362,8 @@ Cloudflare Edge
 - Cookie `Max-Age` は動的（無操作時間ぶん・活動ごとにリセット）、`expires_at` インデックス、期限切れ掃除。
 - `AppShell.logout` に CSRF を付与し、Access logout へ遷移。
 - **受入**: セッション方式の設定テスト（スライドする／絶対上限 12h を超えない／Cookie 属性）、CSRF、logout、`/auth/config` のテストが通る。
+  - 追加契約（2026-12-09 受領。C3 範囲）: `/auth/config` に `session_ttl_hours` / `access_logout_url` を追記（F3。既存キー `auth_mode` / `access_team_domain` は不変）、`SESSION_*` の上書きは access モードのときだけ有効（§8.3 原文どおり=F7）。
+- → **充足（2026-12-09：セッション方式の設定テスト unit 10 + API 5、CSRF・logout・`/auth/config` 含む全スイート 851 パス（既存 836 + 新規 15・回帰なし）。ruff は既存 E501 6 件のみ（新規 0・報告のみ方針）、mypy Success、frontend は typecheck/lint とも exit 0。Alembic は新リビジョン不作成のため該当なし。E2E・両モードログイン実受入・`npm run build` は C4/C10 として未実施）。GLM 外部レビュー（読み取り専用・`preview/GLM-5.3-Flash`）は verdict=pass（受入をコードとテストの両面で充足）。findings medium 1・low 4 を全件クロスチェックして work_log 2026-12-09「GLM レビュー受領記録」に記録（C3-F1=logout の 403 再試行欠落のみ利用者判断待ち。F2〜F5 は low・非ブロッキング）**
 - **依存**: C2。
 
 ### C4. フロントエンド
@@ -683,7 +685,7 @@ npx wrangler deploy --dry-run
 - [x] **C0**: 本書 `deploy/CLOUDFLARE_DEPLOY_PLAN.md` を作成（2026-12-07）
 - [x] **C1**: §14 の質問・回答確定、W4 承認、ドキュメント骨子（2026-12-07 実施。回答は §14.2、方針と v2.3 章立てメモは §14.3、README デプロイ節と work_log 追記済み）
 - [x] **C2**: Access JWT / email / bootstrap（2026-12-08 実施。受入充足は §9 C2 の記録と work_log「t22-c2-続行」。C3 以降には未着手）
-- [ ] **C3**: アプリセッション方式（無操作 30 分 / 絶対 12 時間）/ CSRF / ログアウト
+- [x] **C3**: アプリセッション方式（無操作 30 分 / 絶対 12 時間）/ CSRF / ログアウト（2026-12-09 実施。受入充足と GLM レビュー受領は §9 C3 の記録と work_log 2026-12-09 参照。残指摘の利用者判断待ちあり。C4 以降には未着手）
 - [ ] **C4**: フロントエンド
 - [ ] **C5**: Neon PostgreSQL 両方言
 - [ ] **C6**: R2 storage
