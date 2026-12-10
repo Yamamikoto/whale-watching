@@ -4,7 +4,7 @@
 | :--- | :--- |
 | 版数 | **v1.1**（v1.0→v1.1: §14 の Q1〜Q10 回答と W4 承認（2026-12-07）の反映。変更内容は §14.2 と §18 C1 行を参照） |
 | 作成日 | 2026-12-07 |
-| ステータス | **実行（C0・C1・C2・C3 完了）**。C2 の受入充足は §9 C2 と work_log「t22-c2-続行」、C3 の受入充足と GLM レビュー受領は §9 C3 と work_log 2026-12-09 を参照（残 findings は work_log の受領記録が正）。次は C4 だが、着手前に利用者の判断を待つ |
+| ステータス | **実行（C0・C1・C2・C3・C4 完了）**。C2/C3 の受入充足は §9 C2・C3 と work_log 2026-12-08〜09、C4 の受入充足と GLM レビュー受領・判断記録は §9 C4 と work_log 2026-12-10 を参照（残 findings は work_log の受領記録が正）。次は C5 だが、着手前に利用者の指示を待つ |
 | 対象 | `backend/`（FastAPI）・`frontend/`（Next.js 14）・`data/`（開発 SQLite） |
 | 設計の正（SSoT） | `implementation_plan.md`（v2.2。実装時に v2.3 へ更新予定） |
 | 実行主体 | 別タスク画面の AI エージェント / 人間 |
@@ -380,6 +380,7 @@ Cloudflare Edge
 
 - **受入**: `lint` / `tsc --noEmit` / `build` が通り、access/local の両モードでログイン導線が破綻しない。CSP のコンソール違反 0。
 - **依存**: C2、C3。
+- → **充足（2026-12-10: lint exit 0 / tsc --noEmit exit 0 / build 成功。実機プローブ（prod ビルドでの使い捨て spec・C10 には数えない）は local 3 件（CSP ヘッダ＋コンソール違反 0、ログイン→ダッシュボード→ログアウト→再ログイン、`X-Requested-With` 実測、`/forbidden` 文言）と access 続行画面 1 件がすべて pass。backend は無変更と判断（契約は C2/C3 で充足、`/auth/config`・`/auth/access`・logout の require_csrf・CSRF 定数を実測確認）。types.ts の `AuthConfig` は先行コミット `f3dd66b`（C3）で充足済みのため差外。実 Cloudflare Access（OTP・JWT）付きの受入は C9/C10。**申し送り 2 点**: ①standalone サーバーのプロキシ先（rewrite 先）はビルド時焼き込みでランタイム env を参照しない（実測ログあり。本番は Worker が `/api/v1` を直送する設計のため Next 側 rewrite は使わない。C8 対応）。②`next start` は `output: "standalone"` と併用時に警告（ページ配信自体は動作）。GLM 外部レビュー（読み取り専用・`preview/GLM-5.3-Flash`）は verdict=pass（再試行境界・CSP 完全一致・Edge 互換・CSRF 同時実行の整合など 8 観点を実コード＋行番号で判定）。findings medium 1・low 6 を全件クロスチェックして work_log 2026-12-10「GLM レビュー受領記録」に記録し、**利用者の判断（2026-12-10 W4 ゲート）により C4-F1（medium・オープンリダイレクト）は 1 行修正して本コミットへ同梱、C4-F4/F5（コメント不整合）は訂正同梱、F2/F3/F6/F7 は記録のみ。判断後の再検証（lint/tsc/build・プローブ 4 件）も再実行してすべて pass**。
 
 ### C5. PostgreSQL 対応
 
@@ -686,7 +687,7 @@ npx wrangler deploy --dry-run
 - [x] **C1**: §14 の質問・回答確定、W4 承認、ドキュメント骨子（2026-12-07 実施。回答は §14.2、方針と v2.3 章立てメモは §14.3、README デプロイ節と work_log 追記済み）
 - [x] **C2**: Access JWT / email / bootstrap（2026-12-08 実施。受入充足は §9 C2 の記録と work_log「t22-c2-続行」。C3 以降には未着手）
 - [x] **C3**: アプリセッション方式（無操作 30 分 / 絶対 12 時間）/ CSRF / ログアウト（2026-12-09 実施。受入充足と GLM レビュー verdict=pass 受領は §9 C3 の記録と work_log 2026-12-09 参照。medium 指摘 C3-F1 は C4 への織り込みで判断確定。low 4 は記録のみ。C4 以降には未着手）
-- [ ] **C4**: フロントエンド
+- [x] **C4**: フロントエンド（2026-12-10 実施。受入充足と GLM レビュー verdict=pass 受領・判断対応は §9 C4 の記録と work_log 2026-12-10 参照。medium 指摘 C4-F1 は 1 行修正済み。low は F4/F5 訂正・F2/F3/F6/F7 は記録のみ。C5 以降には未着手）
 - [ ] **C5**: Neon PostgreSQL 両方言
 - [ ] **C6**: R2 storage
 - [ ] **C7**: 孤児回収
