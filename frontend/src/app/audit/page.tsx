@@ -8,11 +8,13 @@
  * - KPI 定義へのリンク、閾値は数値入力 + 影響レンジ + 変更履歴
  * - 改ざん検証パネル、監査タイムライン（`trace_id` はコピー可）、`llm_calls` は別パネル
  *
- * 取得はすべてブラウザ側の `fetch`（§6.1 の同一オリジン方針に従い `/api/v1` だけを呼ぶ）。
- * 値が取れないものは 0 にせず空状態として出す（§7.6・§7.4）。
+ * 取得はブラウザ側（§6.1 の同一オリジン方針に従い `/api/v1` だけを呼ぶ）。
+ * 読み取りの `fetch` は従来どおり、**書き込み（改ざん検証・閾値変更）は `src/lib/api.ts`
+ * 共通経路**（C4: CSRF トークンの共有と不一致時の再取得→1 回再試行＝C3-F1、`X-Requested-With`
+ * 付与都在这里で集約される）。値が取れないものは 0 にせず空状態として出す（§7.6・§7.4）。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { AppShell, useShell } from "@/components/AppShell";
 import { AuditTimeline, type AuditEventRow } from "@/components/AuditTimeline";
@@ -27,6 +29,7 @@ import {
   type ThresholdItem,
 } from "@/components/ThresholdEditor";
 import { TriageChart, type TriageBucket } from "@/components/TriageChart";
+import { apiResult } from "@/lib/api";
 import {
   EMPTY_VALUE,
   formatDateTime,
@@ -110,8 +113,6 @@ type ClaimsListResponse = {
   };
 };
 
-type CsrfResponse = { csrf_token: string };
-
 type ErrorBody = { error?: { code?: string; message?: string; trace_id?: string } };
 
 export default function AuditPage() {
@@ -150,20 +151,11 @@ function AuditContent() {
   const [thresholdsError, setThresholdsError] = useState<string | null>(null);
 
   const [nonce, setNonce] = useState(0);
-  const csrfRef = useRef<string | null>(null);
 
   const reload = useCallback(() => setNonce((current) => current + 1), []);
 
-  const fetchCsrf = useCallback(async (): Promise<string> => {
-    if (csrfRef.current) return csrfRef.current;
-    const response = await fetch("/api/v1/auth/csrf-token", {
-      method: "GET",
-      credentials: "include",
-    });
-    const body = (await response.json()) as CsrfResponse;
-    csrfRef.current = body.csrf_token;
-    return body.csrf_token;
-  }, []);
+  // CSRF の取得・不一致時の再試行は api.ts 共通経路に集約済み（C4・C3-F1）。
+  // このページがトークンを直接取りに行く経路は作らない。
 
   // KPI（§6.8 / §8.3）。期間を絞る場合は JST の日付で渡し、サーバ側が UTC 境界へ変換する。
   useEffect(() => {
@@ -281,76 +273,46 @@ function AuditContent() {
       claimId: number | null;
       fromId: number;
     }): Promise<VerifyResult | { errorMessage: string; traceId: string | null }> => {
-      try {
-        const csrf = await fetchCsrf();
-        const response = await fetch("/api/v1/audit/verify", {
-          method: "POST",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            "X-CSRF-Token": csrf,
-          },
-          body: JSON.stringify(
-            input.claimId === null
-              ? { from_id: input.fromId }
-              : { claim_id: input.claimId },
-          ),
-        });
-        const body = await readBody<ApiVerifyResponse & ErrorBody>(response);
-        if (!response.ok) {
-          return {
-            errorMessage: body?.error?.message ?? "検証できませんでした。",
-            traceId: body?.error?.trace_id ?? null,
-          };
-        }
-        return {
-          valid: Boolean(body.valid),
-          firstMismatchId: body.first_mismatch_id ?? null,
-          checkedRows: Number(body.checked_rows ?? 0),
-          chainLength: Number(body.chain_length ?? 0),
-        };
-      } catch {
-        return {
-          errorMessage: "接続できませんでした。時間をおいて再試行してください。",
-          traceId: null,
-        };
+      // 書き込みは api.ts 共通経路（CSRF 自動付与・不一致時 1 回再試行・§8.1 ヘッダ）。
+      // 失敗表示は §6.0(b) の message と trace_id をそのまま使う（従来と同じ面に出す）
+      const result = await apiResult<ApiVerifyResponse>("/audit/verify", {
+        method: "POST",
+        body:
+          input.claimId === null
+            ? { from_id: input.fromId }
+            : { claim_id: input.claimId },
+      });
+      if (!result.ok) {
+        return { errorMessage: result.error.message, traceId: result.error.traceId };
       }
+      const body = result.data;
+      return {
+        valid: Boolean(body.valid),
+        firstMismatchId: body.first_mismatch_id ?? null,
+        checkedRows: Number(body.checked_rows ?? 0),
+        chainLength: Number(body.chain_length ?? 0),
+      };
     },
-    [fetchCsrf],
+    [],
   );
 
   const saveThresholds = useCallback(
     async (changes: Record<string, string>, comment: string) => {
-      try {
-        const csrf = await fetchCsrf();
-        const response = await fetch("/api/v1/configs/thresholds", {
-          method: "PUT",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            "X-CSRF-Token": csrf,
-          },
-          body: JSON.stringify({
-            thresholds: changes,
-            ...(comment ? { comment } : {}),
-          }),
-        });
-        const body = await readBody<{ items: unknown[] } & ErrorBody>(response);
-        if (!response.ok) {
-          return {
-            ok: false,
-            message: body?.error?.message ?? "変更できませんでした。",
-          };
-        }
-        reload();
-        return { ok: true, message: "変更しました（監査に記録済み）。" };
-      } catch {
-        return { ok: false, message: "接続できませんでした。時間をおいてください。" };
+      // 同じく api.ts 共通経路（PUT）。成功時は一覧を作り直し、失敗は編集面に出す
+      const result = await apiResult("/configs/thresholds", {
+        method: "PUT",
+        body: {
+          thresholds: changes,
+          ...(comment ? { comment } : {}),
+        },
+      });
+      if (!result.ok) {
+        return { ok: false, message: result.error.message };
       }
+      reload();
+      return { ok: true, message: "変更しました（監査に記録済み）。" };
     },
-    [fetchCsrf, reload],
+    [reload],
   );
 
   /**

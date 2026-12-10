@@ -1,9 +1,13 @@
 "use client";
 
 /**
- * ログインフォーム（設計書 §7.9「入力は ID とパスワードの 2 つだけ。**主動作は 1 つ**（ログイン）。
+ * ログイン入口（デプロイ計画書 §9 C4・§8.2 の `auth_mode` 分岐）。
+ * 設計書 §7.9「入力は ID とパスワードの 2 つだけ。**主動作は 1 つ**（ログイン）。
  * エラーはフォーム上部に 1 行で出し、`code` は表示せず日本語の理由のみ。ロック中は残り時間を出す（§5.8）」。
- * §7.7 の `LoginForm`）。
+ * §7.7 の `LoginForm`。
+ *
+ * - local → 従来どおりのパスワードフォーム（挙動は C4 でも不変）
+ * - access → OTP 済み前提の続行画面（`AccessContinuePanel`。主動作は「続行」1 つ）
  *
  * - 401 の本文はユーザー列挙を隠すため同じ文言です（§8.2 A1-02）
  * - 429（`LOGIN_LOCKed`）は `Retry-After` の秒数をそのまま countdown に使う
@@ -12,7 +16,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { bootstrapAccessSession, getAuthConfig } from "@/lib/api";
 import { formatCountdown } from "@/lib/format";
+import type { AuthConfig } from "@/lib/types";
 
 const JSON_HEADERS = {
   "Content-Type": "application/json",
@@ -33,7 +39,118 @@ type LoginResult = {
   error: LoginError | null;
 };
 
+/**
+ * ログイン画面のエントリポイント（§9 C4）。`GET /auth/config`（api.ts 共有）で
+ * モードが決まるまで、どちらのフォームも出さない（既知のモードだけ描画する）。
+ */
 export function LoginForm({ nextPath }: { nextPath: string }) {
+  const [config, setConfig] = useState<AuthConfig | null>(null);
+  const [configError, setConfigError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getAuthConfig()
+      .then((loaded) => {
+        if (!cancelled) setConfig(loaded);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setConfigError("認証設定を読み込めませんでした。ページを開き直してください。");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // §7.6 どおりローディングとエラーを区別する。auth_mode 判別前はフォームを出さない
+  if (configError) {
+    return (
+      <div className="panel-raised w-full max-w-md">
+        <h1 className="text-subhead font-medium text-ink">ログイン</h1>
+        <p className="mt-2 text-caption text-danger">{configError}</p>
+        <div className="mt-4">
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => window.location.reload()}
+          >
+            やり直す
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (!config) {
+    return (
+      <div className="panel-raised w-full max-w-md" aria-busy="true">
+        <h1 className="text-subhead font-medium text-ink">ログイン</h1>
+        <p className="mt-2 text-caption text-ink-muted">認証設定を読んでいます</p>
+      </div>
+    );
+  }
+  if (config.auth_mode === "access") {
+    return <AccessContinuePanel nextPath={nextPath} />;
+  }
+  return <LocalLoginForm nextPath={nextPath} />;
+}
+
+/**
+ * Access の OTP を通過済みの続行画面（§8.2 手順 2〜3・§9 C4）。
+ * アプリセッション（§8.3 の 30 分スライド / 12 時間絶対）は「続行」で
+ * `POST /auth/access` を呼んで発行する。未登録メール（403）は api.ts 側が
+ * `/forbidden` へ誘導するため、この画面はそのまま表示されない。
+ */
+function AccessContinuePanel({ nextPath }: { nextPath: string }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const handleContinue = async (): Promise<void> => {
+    setBusy(true);
+    setMessage(null);
+    const result = await bootstrapAccessSession();
+    setBusy(false);
+    if (result.ok) {
+      window.location.assign(safeNext(nextPath));
+      return;
+    }
+    // 誘導済み（/forbidden へ迁移中）も含む。誘導されない失敗のみ server の
+    // 日本語メッセージをそのまま出す（§7.9「理由のみ」。code は表示しない）
+    setMessage(result.error.message);
+  };
+
+  return (
+    <div className="panel-raised w-full max-w-md">
+      <h1 className="text-subhead font-medium text-ink">続行</h1>
+      <p className="mt-2 max-w-prose text-body text-ink-secondary">
+        Cloudflare Access でのサインインは完了しています。続行すると、
+        このアプリのセッションを作成して元の画面に戻ります。
+      </p>
+      {/* §7.9「エラーはフォーム上部に 1 行」。`code` は表示しない */}
+      <div aria-live="polite" role="status">
+        {message ? (
+          <p className="mt-2 text-caption text-danger">{message}</p>
+        ) : null}
+      </div>
+      <div className="mt-4">
+        {/* 主動作は 1 つだけ（§7.9） */}
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={busy}
+          onClick={() => {
+            void handleContinue();
+          }}
+        >
+          {busy ? "続行しています" : "続行"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** ローカル開発（`AUTH_MODE=local`）のパスワードログイン（C4 でも挙動不変）。 */
+function LocalLoginForm({ nextPath }: { nextPath: string }) {
   const [userCode, setUserCode] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<LoginError | null>(null);
@@ -207,8 +324,14 @@ async function submitLogin(input: {
   }
 }
 
-/** 遷移先は自ドメイン内だけが安全（外部へ飛ばさない。§7.9 の「戻り導線」） */
+/**
+ * 遷移先は同一オリジンだけを通す（§7.9 の「戻り導線」。C4-F1 対応: `?next=` に
+ * `//host` や `/\host` のようなプロトコル相対を渡すと外部ホストへ飛んでしまうため、
+ * 同一オリジンの相対パスだけを受け取る）。
+ */
 function safeNext(nextPath: string): string {
-  if (!nextPath || !nextPath.startsWith("/")) return "/";
+  if (!nextPath.startsWith("/") || nextPath.startsWith("//") || nextPath.startsWith("/\\")) {
+    return "/";
+  }
   return nextPath;
 }

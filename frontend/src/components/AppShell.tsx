@@ -9,7 +9,11 @@
  * - 画面の装飾はしない（chrome は静かに。密度のあるのは §7.5 の伝票詳細＝Momets）
  *
  * 状態の取得は `useShellSession` に集約し、各画面は `useShell()` で受け取る
- * （画面ごとに同じ fetch を作らせない）。
+ * （画面ごとに同じ fetch を作らない）。セッション読み取り・logout は `src/lib/api.ts`
+ * 経由（C4）。api.ts が `X-Requested-With`（§8.1）と 401 時の自動 bootstrap 1 回
+ * 再試行（§8.3）と 403 `CSRF_TOKEN_INVALID` の再取得→1 回再試行（C3-F1 の
+ * 対応＝ここではなく apiRequest 側で全経路に付与される）を持つ。
+ * それでも 401 のときだけ未ログインとして `/login` へ寄る。
  */
 
 import {
@@ -33,10 +37,15 @@ import { DemoModeBanner } from "./DemoModeBanner";
 import { SideNav, type NavItem } from "./SideNav";
 import { StateLoading } from "./StateLoading";
 import { StateError } from "./StateError";
-import { clearCsrfToken, getCsrfToken } from "../lib/api";
-import type { AuthConfig } from "../lib/types";
+import {
+  apiResult,
+  clearCsrfToken,
+  ensureApiError,
+  getAuthConfig,
+  getJson,
+} from "../lib/api";
 
-/** `GET /auth/me` の応答（§6.0(e)。画面が必要になる語だけを受け取る）。 */
+/** §6.0(e) の `GET /auth/me` が返すセッション（画面が必要になる語だけ受け取る）。 */
 export type SessionUser = {
   user_code: string;
   display_name: string;
@@ -60,84 +69,10 @@ type ShellState = {
 
 const SHELL_CONTEXT = createContext<ShellState | null>(null);
 
-const JSON_HEADERS = { Accept: "application/json" } as const;
-
-type MaybeErrorBody = {
-  error?: { message?: string; trace_id?: string };
-};
-
-/** §6.0(b) のエラー本文を読める形に寄せる（文字化け・空本文でも落とさない）。 */
-function readError(body: unknown): { message: string; traceId: string | null } {
-  const fallback = {
-    message: "画面を読み込めませんでした。時間をおいて再試行してください。",
-    traceId: null,
-  };
-  if (typeof body !== "string" || body.length === 0) return fallback;
-  let parsed: MaybeErrorBody;
-  try {
-    parsed = JSON.parse(body) as MaybeErrorBody;
-  } catch {
-    return fallback;
-  }
-  return {
-    message: parsed?.error?.message ?? fallback.message,
-    traceId: parsed?.error?.trace_id ?? null,
-  };
-}
-
-async function fetchSession(signal: AbortSignal): Promise<Session> {
-  const response = await fetch("/api/v1/auth/me", {
-    method: "GET",
-    credentials: "include",
-    headers: JSON_HEADERS,
-    signal,
-  });
-  const text = await response.text();
-  if (response.status === 401) {
-    throw new UnauthorizedError();
-  }
-  if (!response.ok) {
-    const detail = readError(text);
-    throw new ShellRequestError(detail.message, detail.traceId);
-  }
-  return JSON.parse(text) as Session;
-}
-
-class UnauthorizedError extends Error {}
-
-class ShellRequestError extends Error {
-  constructor(
-    message: string,
-    readonly requestTraceId: string | null,
-  ) {
-    super(message);
-  }
-}
-
-/**
- * §8.2 の `GET /auth/config` から Access ログアウト URL だけを取り出す（C3。
- * 値が有るときだけ true（=access デプロイで `ACCESS_APP_ORIGIN` 設定済み）。
- * 失敗・設定無しは null＝ローカル開発は従来どおり /login へ寄せる。
- */
-async function readAccessLogoutUrl(): Promise<string | null> {
-  try {
-    const response = await fetch("/api/v1/auth/config", {
-      method: "GET",
-      credentials: "include",
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-    });
-    if (!response.ok) return null;
-    const config = (await response.json()) as AuthConfig;
-    return config.access_logout_url || null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * shell が使うセッション状態（認証画面だけ `enforce: false` で使う）。
- * 401 のときは `/login` へ寄せ、それ以外は §7.6 のエラー面へ出す。
+ * api.ts 経由の読み取りで、401 は access モードの bootstrap 再試行後も未解決の
+ * ときだけ `/login` へ寄せ、それ以外は §7.6 のエラー面へ出す（local は従来どおり）。
  */
 export function useShellSession(options: { enforce?: boolean } = {}): ShellState {
   const { enforce = true } = options;
@@ -156,7 +91,9 @@ export function useShellSession(options: { enforce?: boolean } = {}): ShellState
   }, []);
 
   /**
-   * ログアウト（C3・§8.4）: CSRF 二重送信付きでアプリセッションを失効させ、
+   * ログアウト（C3・§8.4＋C4・C3-F1）: api.ts 共通経路の CSRF 二重送信で送る。
+   * 403 `CSRF_TOKEN_INVALID` の再取得→1 回再試行は apiRequest に集約済みで、
+   * ここでは持たない（`/audit` ページ側の CSRF も同じ api.ts の共有トークンを使う）。
    * access デプロイ（`/auth/config` に Access ログアウト URL がある）ときだけ
    * そこへ全ページ遷移する。local は従来どおり `/login` のまま。
    * 失敗時も従来どおり /login へ寄せる（サーバー側だけ残る可能性はセッション失効で無効）。
@@ -164,19 +101,10 @@ export function useShellSession(options: { enforce?: boolean } = {}): ShellState
   const logout = useCallback(() => {
     void (async () => {
       let accessLogoutUrl: string | null = null;
-      try {
-        const csrfToken = await getCsrfToken();
-        const response = await fetch("/api/v1/auth/logout", {
-          method: "POST",
-          credentials: "include",
-          cache: "no-store",
-          headers: { ...JSON_HEADERS, "X-CSRF-Token": csrfToken },
-        });
-        if (response.ok) {
-          accessLogoutUrl = await readAccessLogoutUrl();
-        }
-      } catch {
-        // 失敗（CSRF 取得不可・セッション失効含む）は握って /login へ寄せる（従来動作）
+      const result = await apiResult("/auth/logout", { method: "POST" });
+      if (result.ok) {
+        const config = await getAuthConfig().catch(() => null);
+        accessLogoutUrl = config?.access_logout_url ?? null;
       }
       clearCsrfToken();
       if (accessLogoutUrl) {
@@ -192,12 +120,13 @@ export function useShellSession(options: { enforce?: boolean } = {}): ShellState
 
     async function load(): Promise<void> {
       try {
-        const nextSession = await fetchSession(controller.signal);
+        const nextSession = await getJson<Session>("/auth/me", controller.signal);
         setSession(nextSession);
         setLoading(false);
       } catch (requestError) {
         if (controller.signal.aborted) return;
-        if (requestError instanceof UnauthorizedError) {
+        const apiError = ensureApiError(requestError);
+        if (apiError.status === 401) {
           setSession(null);
           setLoading(false);
           if (enforce) {
@@ -205,16 +134,8 @@ export function useShellSession(options: { enforce?: boolean } = {}): ShellState
           }
           return;
         }
-        setError(
-          requestError instanceof ShellRequestError
-            ? requestError.message
-            : "接続できませんでした。時間をおいて再試行してください。",
-        );
-        setTraceId(
-          requestError instanceof ShellRequestError
-            ? requestError.requestTraceId
-            : null,
-        );
+        setError(apiError.message);
+        setTraceId(apiError.traceId);
         setLoading(false);
       }
     }
