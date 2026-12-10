@@ -22,6 +22,14 @@ export const viewport: Viewport = {
   themeColor: tokens.graphite.card,
 };
 
+/**
+ * nonce CSP にはリクエストごとの描画が必須（デプロイ計画書 §8.5・C4。
+ * Next.js 公式の注記: 「nonce を使うなら dynamic レンダリング」）。
+ * このアプリは全画面が認証必須で、ビルド時プリレンドの利得がない。
+ * 静的配信（`_next/static`）は middleware の matcher 対象外で影響しない。
+ */
+export const dynamic = "force-dynamic";
+
 export default function RootLayout({
   children,
 }: {
